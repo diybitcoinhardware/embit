@@ -331,7 +331,8 @@ class DescriptorTest(TestCase):
         self.assertRaises(DescriptorError, Descriptor, key=ukey, taproot=True)
         self.assertFalse(ukey.taproot)
         # same for an uncompressed key in a taptree leaf
-        leaf = Miniscript.from_string("pk(%s)" % U)
+        leaf = Miniscript.from_string("pk(%s)" % U, taproot=True)
+        leaf.keys[0].taproot = False
         self.assertRaises(DescriptorError, TapTree, TapLeaf(leaf))
         self.assertFalse(leaf.keys[0].taproot)
 
@@ -341,7 +342,8 @@ class DescriptorTest(TestCase):
             "04c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee51ae"
             "168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a"
         )
-        leaf = Miniscript.from_string("and_v(v:pk(%s),pk(%s))" % (C, U))
+        leaf = Miniscript.from_string("and_v(v:pk(%s),pk(%s))" % (C, U), taproot=True)
+        leaf.keys[0].taproot = False
         self.assertRaises(DescriptorError, TapTree, TapLeaf(leaf))
         self.assertFalse(leaf.keys[0].taproot)
         multi = Miniscript.from_string("multi(1,%s,%s)" % (C, U))
