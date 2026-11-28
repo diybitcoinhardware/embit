@@ -1,5 +1,5 @@
 from ..misc import read_until
-from .errors import MiniscriptError
+from .errors import DescriptorError, MiniscriptError
 from .base import DescriptorBase
 from .arguments import Key, KeyHash, Number, Raw32, Raw20
 
@@ -36,6 +36,22 @@ class Miniscript(DescriptorBase):
                 if arg.taproot != self.taproot:
                     raise MiniscriptError("Can't mix tapscript and P2WSH miniscript")
                 arg.verify()
+
+    def verify_sane(self):
+        """Core's IsSane() checks (BIP 379), except duplicate keys"""
+        # children first, MicroPython has a small stack
+        nodes = [self]
+        for node in nodes:
+            nodes.extend([a for a in node.args if isinstance(a, Miniscript)])
+        nodes.reverse()
+        for node in nodes:
+            node.type, node.properties
+        self.verify()
+        if self.type != "B":
+            raise DescriptorError("Top level miniscript should be 'B'")
+        props = self.properties
+        if "s" not in props:
+            raise MiniscriptError("Miniscript is satisfiable without a signature")
 
     @property
     def keys(self):

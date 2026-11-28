@@ -144,6 +144,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Descriptor` refuses a miniscript parsed with `taproot=True`, and a tree
   that mixes tapscript and P2WSH nodes is rejected. Built in code, these gave
   `wsh()` and `sh()` addresses that can't be spent.
+- `wsh()`, `sh(wsh())` and `tr()` accepted miniscript that Bitcoin Core
+  rejects as not sane or not satisfiable (BIP 379, #144). These used to load
+  and now raise `DescriptorError`:
+  - scripts a witness without a signature satisfies, such as `u:1`,
+    `older(10)` or `ripemd160(H)`
+  The check is `Miniscript.verify_sane()`. Duplicate keys in `wsh()` are
+  not checked yet. Bare `sh()` miniscript is not checked.
 
 ## [0.8.2] - 2026-08-08
 

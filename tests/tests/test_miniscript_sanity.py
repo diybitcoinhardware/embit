@@ -25,9 +25,59 @@ def key(i):
 
 
 KEYS = [key(i) for i in range(121)]
+INTERNAL = key(1000)
+H32 = "00" * 32
+H20 = "11" * 20
+
+
+def wsh(ms):
+    return Descriptor.from_string("wsh(%s)" % ms)
+
+
+def tr(ms):
+    return Descriptor.from_string("tr(%s,%s)" % (INTERNAL, ms))
 
 
 class MiniscriptSanityTest(TestCase):
+    def assert_rejected(self, ms, contexts=(wsh, tr)):
+        for ctx in contexts:
+            with self.assertRaises(DescriptorError, msg="%s(%s)" % (ctx.__name__, ms)):
+                ctx(ms)
+
+    def assert_accepted(self, ms, contexts=(wsh, tr)):
+        for ctx in contexts:
+            ctx(ms)
+
+    def test_needs_signature(self):
+        for ms in ["u:1", "1", "older(10)", "sha256(%s)" % H32, "ripemd160(%s)" % H20]:
+            self.assert_rejected(ms)
+            self.assert_rejected(
+                ms, [lambda ms: Descriptor.from_string("sh(wsh(%s))" % ms)]
+            )
+        self.assert_accepted("pk(%s)" % KEYS[0])
+        self.assert_accepted("and_v(v:pk(%s),older(10))" % KEYS[0])
+
+    def test_valid_vectors_still_parse(self):
+        a, b, c = KEYS[:3]
+        for d in [
+            "wsh(multi(2,%s,%s,%s))" % (a, b, c),
+            "wsh(sortedmulti(2,%s,%s,%s))" % (a, b, c),
+            "sh(wsh(multi(2,%s,%s)))" % (a, b),
+            "wsh(multi(1,%s))" % ",".join(KEYS[:20]),
+            "wsh(pkh(%s))" % H20,
+            "wsh(and_v(v:pk(%s),pkh(%s)))" % (a, H20),
+            "tr(%s,pkh(%s))" % (INTERNAL, H20),
+            "tr(%s,multi_a(1,%s,%s))" % (INTERNAL, a, b),
+            "tr(%s,sortedmulti_a(1,%s,%s))" % (INTERNAL, a, b),
+        ]:
+            Descriptor.from_string(d)
+
+    def test_non_top_level_verify(self):
+        for ms in ["pk_k(%s)" % KEYS[0], "v:pk(%s)" % KEYS[0], "s:pk(%s)" % KEYS[0]]:
+            Miniscript.from_string(ms).verify()
+        with self.assertRaises(DescriptorError):
+            Miniscript.from_string("v:pk(%s)" % KEYS[0]).verify_sane()
+
     def test_deep_nesting_is_linear(self):
 
         class CountedPk(Pk):
@@ -43,8 +93,7 @@ class MiniscriptSanityTest(TestCase):
         for _ in range(50):
             tree = OrD(tree, Pk(k, **tp), **tp)
         t = time.time()
-        tree.verify()
-        tree.properties
+        tree.verify_sane()
         self.assertEqual(CountedPk.calls, 2)
         self.assertTrue(time.time() - t < 1)
 

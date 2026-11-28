@@ -19,12 +19,8 @@ class TapLeaf(DescriptorBase):
         if miniscript is not None:
             if not miniscript.taproot:
                 raise DescriptorError("Tapscript leaf should use taproot miniscript")
-            # will raise if can't verify
-            miniscript.verify()
-            if miniscript.type != "B":
-                raise DescriptorError("Top level miniscript should be 'B'")
-            if "s" not in miniscript.properties:
-                raise DescriptorError("Tapscript leaf is spendable without a signature")
+            # will raise if not sane
+            miniscript.verify_sane()
         self.miniscript = miniscript
         self.version = version
 
@@ -176,5 +172,5 @@ class TapTree(DescriptorBase):
             return ""
         if isinstance(self.tree, TapLeaf):
             return str(self.tree)
-        (left, right) = self.tree
+        left, right = self.tree
         return "{%s,%s}" % (left, right)

@@ -32,9 +32,13 @@ class Descriptor(DescriptorBase):
             if miniscript.taproot:
                 raise DescriptorError("Taproot miniscript should be in a taptree")
             # will raise if can't verify
-            miniscript.verify()
-            if miniscript.type != "B":
-                raise DescriptorError("Top level miniscript should be 'B'")
+            if wsh:
+                miniscript.verify_sane()
+            else:
+                # bare sh() is not miniscript in BIP 379, so no sanity rules
+                miniscript.verify()
+                if miniscript.type != "B":
+                    raise DescriptorError("Top level miniscript should be 'B'")
             # check all branches have the same length
             branches = {k.num_branches for k in miniscript.keys}
             if len(branches) > 1:
