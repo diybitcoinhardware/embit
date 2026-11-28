@@ -66,6 +66,22 @@ class MiniscriptSanityTest(TestCase):
             self.assert_rejected(ms)
         self.assert_accepted("and_v(v:pk(%s),or_d(pk(%s),sha256(%s)))" % (a, b, H32))
 
+    def test_timelock_mix(self):
+        a, b = KEYS[:2]
+        for ms in [
+            "and_v(v:after(1),and_v(v:after(500000000),pk(%s)))" % a,
+            "and_v(v:older(1),and_v(v:older(4194304),pk(%s)))" % a,
+            "thresh(2,pk(%s),s:pk(%s),sln:after(1),sln:after(500000000))" % (a, b),
+        ]:
+            self.assert_rejected(ms)
+        for ms in [
+            "or_i(and_v(v:after(1),pk(%s)),and_v(v:after(500000000),pk(%s)))" % (a, b),
+            "and_v(v:after(1),and_v(v:older(4194304),pk(%s)))" % a,
+            "and_v(v:after(499999999),pk(%s))" % a,
+            "and_v(v:older(4194303),pk(%s))" % a,
+        ]:
+            self.assert_accepted(ms)
+
     def test_valid_vectors_still_parse(self):
         a, b, c = KEYS[:3]
         for d in [

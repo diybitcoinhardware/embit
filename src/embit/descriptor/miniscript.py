@@ -3,6 +3,9 @@ from .errors import DescriptorError, MiniscriptError
 from .base import DescriptorBase
 from .arguments import Key, KeyHash, Number, Raw32, Raw20
 
+SEQUENCE_LOCKTIME_TYPE_FLAG = 1 << 22
+LOCKTIME_THRESHOLD = 500000000
+
 
 def _in_all(chars, *props):
     for p in props:
@@ -19,6 +22,18 @@ def _inputs(*props):
     # z or o of parts run one after another
     n = sum([0 if "z" in p else 1 if "o" in p else 2 for p in props])
     return "z" if n == 0 else "o" if n == 1 else ""
+
+
+def _locks(*props):
+    return _in_any("ghij", *props) + _in_all("k", *props)
+
+
+def _locks_and(px, py):
+    # k is lost if height and time locks of a kind meet
+    for a, b in ("gh", "hg", "ij", "ji"):
+        if a in px and b in py:
+            return _in_any("ghij", px, py)
+    return _locks(px, py)
 
 
 class Miniscript(DescriptorBase):
@@ -54,6 +69,8 @@ class Miniscript(DescriptorBase):
             raise MiniscriptError("Miniscript is malleable")
         if "s" not in props:
             raise MiniscriptError("Miniscript is satisfiable without a signature")
+        if "k" not in props:
+            raise MiniscriptError("Miniscript mixes height and time locks")
 
     @property
     def keys(self):
@@ -186,7 +203,7 @@ class Miniscript(DescriptorBase):
 
 class JustZero(Miniscript):
     TYPE = "B"
-    PROPS = "zudesm"
+    PROPS = "zudesmk"
 
     def inner_compile(self):
         return Number(0).compile()
@@ -197,7 +214,7 @@ class JustZero(Miniscript):
 
 class JustOne(Miniscript):
     TYPE = "B"
-    PROPS = "zufm"
+    PROPS = "zufmk"
 
     def inner_compile(self):
         return Number(1).compile()
@@ -224,7 +241,7 @@ class PkK(OneArg):
     NAME = "pk_k"
     ARGCLS = Key
     TYPE = "K"
-    PROPS = "onudesm"
+    PROPS = "onudesmk"
 
     def inner_compile(self):
         return self.carg
@@ -238,7 +255,7 @@ class PkH(OneArg):
     NAME = "pk_h"
     ARGCLS = KeyHash
     TYPE = "K"
-    PROPS = "nudesm"
+    PROPS = "nudesmk"
 
     def inner_compile(self):
         return b"\x76\xa9" + self.carg + b"\x88"
@@ -252,7 +269,6 @@ class Older(OneArg):
     NAME = "older"
     ARGCLS = Number
     TYPE = "B"
-    PROPS = "zfm"
 
     def inner_compile(self):
         return self.carg + b"\xb2"
@@ -263,6 +279,10 @@ class Older(OneArg):
             raise MiniscriptError(
                 "%s should have an argument in range [1, 0x80000000)" % self.NAME
             )
+
+    def calc_properties(self):
+        # relative lock, g: time, h: height
+        return "zfmk" + ("g" if self.arg.num & SEQUENCE_LOCKTIME_TYPE_FLAG else "h")
 
     def __len__(self):
         return self.len_args() + 1
@@ -275,13 +295,17 @@ class After(Older):
     def inner_compile(self):
         return self.carg + b"\xb1"
 
+    def calc_properties(self):
+        # absolute lock, i: time, j: height
+        return "zfmk" + ("i" if self.arg.num >= LOCKTIME_THRESHOLD else "j")
+
 
 class Sha256(OneArg):
     # SIZE <32> EQUALVERIFY SHA256 <h> EQUAL
     NAME = "sha256"
     ARGCLS = Raw32
     TYPE = "B"
-    PROPS = "onudm"
+    PROPS = "onudmk"
 
     def inner_compile(self):
         return b"\x82" + Number(32).compile() + b"\x88\xa8" + self.carg + b"\x87"
@@ -340,7 +364,8 @@ class AndOr(Miniscript):
 
     def calc_properties(self):
         px, py, pz = [arg.properties for arg in self.args]
-        props = _in_all("z", px, py, pz) + _in_all("u", py, pz) + _in_all("d", pz)
+        props = _locks(_locks_and(px, py), pz)
+        props += _in_all("z", px, py, pz) + _in_all("u", py, pz) + _in_all("d", pz)
         if ("z" in px and "o" in py and "o" in pz) or (
             "o" in px and "z" in py and "z" in pz
         ):
@@ -393,7 +418,7 @@ class AndV(Miniscript):
 
     def calc_properties(self):
         px, py = [arg.properties for arg in self.args]
-        props = _inputs(px, py)
+        props = _inputs(px, py) + _locks_and(px, py)
         props += _in_all("m", px, py) + _in_any("s", px, py) + _in_all("u", py)
         if "n" in px or ("z" in px and "n" in py):
             props += "n"
@@ -425,7 +450,7 @@ class AndB(Miniscript):
 
     def calc_properties(self):
         px, py = [arg.properties for arg in self.args]
-        props = "u" + _inputs(px, py)
+        props = "u" + _inputs(px, py) + _locks_and(px, py)
         props += _in_all("dm", px, py) + _in_any("s", px, py)
         if "n" in px or ("z" in px and "n" in py):
             props += "n"
@@ -503,7 +528,7 @@ class OrB(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = "du" + _inputs(px, pz) + _in_all("se", px, pz)
+        props = "du" + _inputs(px, pz) + _locks(px, pz) + _in_all("se", px, pz)
         if "e" in px and "e" in pz and _in_any("s", px, pz):
             props += _in_all("m", px, pz)
         return props
@@ -535,7 +560,7 @@ class OrC(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = "f" + _in_all("zs", px, pz)
+        props = "f" + _locks(px, pz) + _in_all("zs", px, pz)
         if "o" in px and "z" in pz:
             props += "o"
         if "e" in px and _in_any("s", px, pz):
@@ -569,7 +594,7 @@ class OrD(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = _in_all("zs", px, pz) + _in_all("ufde", pz)
+        props = _locks(px, pz) + _in_all("zs", px, pz) + _in_all("ufde", pz)
         if "o" in px and "z" in pz:
             props += "o"
         if "e" in px and _in_any("s", px, pz):
@@ -608,7 +633,7 @@ class OrI(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = _in_all("ufs", px, pz) + _in_any("d", px, pz)
+        props = _locks(px, pz) + _in_all("ufs", px, pz) + _in_any("d", px, pz)
         if "z" in px and "z" in pz:
             props += "o"
         if _in_any("f", px, pz):
@@ -668,7 +693,13 @@ class Thresh(Miniscript):
             props += "m"
         if unsigned < k:
             props += "s"
-        return props
+        if k > 1:
+            locks = "k"
+            for p in parr:
+                locks = _locks_and(locks, p)
+        else:
+            locks = _locks(*parr)
+        return props + locks
 
 
 class Multi(Miniscript):
@@ -677,7 +708,7 @@ class Multi(Miniscript):
     NARGS = None
     ARGCLS = (Number, Key)
     TYPE = "B"
-    PROPS = "nudesm"
+    PROPS = "nudesmk"
     _expected_taproot = False
 
     def __init__(self, *args, **kwargs):
@@ -828,7 +859,8 @@ class Wrapper(OneArg):
         return self.op + ":" + str(self.arg)
 
     def _keep(self, props, keep):
-        return props + _in_all(keep, self.arg.properties)
+        # X's timelocks are always kept
+        return props + _in_all(keep + "ghijk", self.arg.properties)
 
 
 class A(Wrapper):
