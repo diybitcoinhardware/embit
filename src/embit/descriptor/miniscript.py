@@ -967,6 +967,7 @@ class Sortedmulti(Multi):
 class MultiA(Multi):
     # <key1> CHECKSIG <key2> CHECKSIGADD ... <keyN> CHECKSIGNADD <k> NUMEQUAL
     NAME = "multi_a"
+    PROPS = "udesmk"
     _expected_taproot = True
 
     def inner_compile(self):

@@ -160,7 +160,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The check is `Miniscript.verify_sane()`. Duplicate keys in `wsh()` are
   not checked yet. Bare `sh()` miniscript is not checked. Miniscript now
   computes all of Core's type properties (`e`, `f`, `m`, `x` and the
-  `g`, `h`, `i`, `j`, `k` timelock ones).
+  `g`, `h`, `i`, `j`, `k` timelock ones), and `multi_a` is no longer
+  `n`, so `j:multi_a(...)` is rejected.
 
 ## [0.8.2] - 2026-08-08
 

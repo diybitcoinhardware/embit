@@ -211,6 +211,11 @@ class MiniscriptSanityTest(TestCase):
         with self.assertRaises(DescriptorError):
             Miniscript.from_string("v:pk(%s)" % KEYS[0]).verify_sane()
 
+    def test_multi_a_is_not_n(self):
+        ms = "j:multi_a(1,%s,%s)" % tuple(KEYS[:2])
+        with self.assertRaises(DescriptorError):
+            Miniscript.from_string(ms, taproot=True).verify()
+
     def test_deep_nesting_is_linear(self):
 
         class CountedPk(Pk):
