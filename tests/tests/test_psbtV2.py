@@ -1183,6 +1183,22 @@ class TestPSBTViewParity:
             assert written == len(out.getvalue())
             assert out.getvalue() == psbt.serialize()
 
+    def test_view_starts_at_stream_position_without_tell(self):
+        class NoTell:
+            def __init__(self, data):
+                self._s = BytesIO(data)
+                self.read = self._s.read
+                self.readinto = self._s.readinto
+                self.seek = self._s.seek
+
+        prefix = b"embedded PSBT"
+        for raw in [raw_v2([V2_IN], [V2_OUT]), a2b_base64(VIEW_PSBTS[0])]:
+            stream = NoTell(prefix + raw)
+            stream.seek(len(prefix))
+            out = BytesIO()
+            PSBTView.view(stream).write_to(out)
+            assert out.getvalue() == PSBT.parse(raw).serialize()
+
     def test_streamed_global_rejects_truncated_source_on_write(self):
         payload = b"large unknown value" * 100
         raw = raw_v2([], [], extra_globals=kv(b"\xf0", payload))
