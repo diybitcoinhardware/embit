@@ -41,6 +41,14 @@ def tr(ms):
     return Descriptor.from_string("tr(%s,%s)" % (INTERNAL, ms))
 
 
+def hash_chain(n, end, older=False):
+    if older:
+        end = "and_v(v:older(2),%s)" % end
+    for _ in range(n):
+        end = "and_v(v:sha256(%s),%s)" % (H32, end)
+    return end
+
+
 def multi_chain(last_k):
     def multi(i, k):
         return "multi(%d,%s)" % (k, ",".join(KEYS[20 * i : 20 * i + 20]))
@@ -111,6 +119,20 @@ class MiniscriptSanityTest(TestCase):
         ]:
             self.assert_accepted(ms)
 
+    def test_ops_limit(self):
+        """201 ops in P2WSH, no limit in tapscript"""
+        pk = "pk(%s)" % KEYS[0]
+        pkh = "pkh(%s)" % KEYS[0]
+        multi = "multi(1,%s)" % ",".join(KEYS[100:120])
+        self.assert_accepted(hash_chain(50, pk))
+        self.assert_accepted(hash_chain(49, pkh))
+        self.assert_accepted(hash_chain(45, multi), [wsh])
+        self.assert_rejected(hash_chain(49, pkh, True), [wsh])
+        self.assert_rejected(hash_chain(50, pkh), [wsh])
+        self.assert_rejected(hash_chain(45, multi, True), [wsh])
+        self.assert_accepted(hash_chain(49, pkh, True), [tr])
+        self.assert_accepted(hash_chain(50, pkh), [tr])
+
     def test_p2wsh_stack_limit(self):
         """100 witness items"""
         wsh(multi_chain(15))
@@ -127,6 +149,8 @@ class MiniscriptSanityTest(TestCase):
         Miniscript.from_string(thresh(999), taproot=True).verify_sane()
         with self.assertRaises(DescriptorError):
             Miniscript.from_string(thresh(1000), taproot=True).verify_sane()
+        with self.assertRaises(DescriptorError):
+            Miniscript.from_string(thresh(999)).verify_sane()
 
     def test_p2wsh_script_size(self):
         multis = [
@@ -204,6 +228,10 @@ class MiniscriptSanityTest(TestCase):
         t = time.time()
         tree.verify_sane()
         self.assertEqual(CountedPk.calls, 3)
+        self.assertTrue(time.time() - t < 1)
+        ms = Miniscript.from_string(hash_chain(50, "pk(%s)" % KEYS[0]))
+        t = time.time()
+        ms.verify_sane()
         self.assertTrue(time.time() - t < 1)
 
     def test_context_mismatch(self):

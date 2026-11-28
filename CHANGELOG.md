@@ -153,12 +153,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - scripts that mix height and time locks of the same kind under an "and",
     such as `and_v(v:after(1),and_v(v:after(500000000),pk(A)))`
   - scripts nothing satisfies, such as `jjdv:0`, `u:0` or `and_v(v:0,...)`
-  - in `wsh()`, scripts over 3600 bytes, or with a satisfaction over 100
-    witness items
+  - in `wsh()`, scripts over 3600 bytes, or with a satisfaction over 201 ops
+    or 100 witness items
   - in `tr()`, leaves over 329482 bytes, or with a satisfaction that goes
     over 1000 stack items
   The check is `Miniscript.verify_sane()`. Duplicate keys in `wsh()` are
-  not checked yet. Bare `sh()` miniscript is not checked.
+  not checked yet. Bare `sh()` miniscript is not checked. Miniscript now
+  computes all of Core's type properties (`e`, `f`, `m`, `x` and the
+  `g`, `h`, `i`, `j`, `k` timelock ones).
 
 ## [0.8.2] - 2026-08-08
 

@@ -4,6 +4,7 @@ from .base import DescriptorBase
 from .arguments import Key, KeyHash, Number, Raw32, Raw20
 
 # BIP 379 limits, Core's values
+MAX_OPS_PER_SCRIPT = 201
 MAX_STANDARD_P2WSH_STACK_ITEMS = 100
 MAX_STANDARD_P2WSH_SCRIPT_SIZE = 3600
 MAX_STACK_SIZE = 1000
@@ -12,7 +13,21 @@ MAX_TAPSCRIPT_SIZE = 329482
 SEQUENCE_LOCKTIME_TYPE_FLAG = 1 << 22
 LOCKTIME_THRESHOLD = 500000000
 
-# Core's CalcStackSize(), None: no (dis)satisfaction
+# Core's CalcOps() and CalcStackSize(), None: no (dis)satisfaction
+
+
+def _add(*nums):
+    if None in nums:
+        return None
+    return sum(nums)
+
+
+def _max(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return max(a, b)
 
 
 # stack size: (netdiff, exec), Core's SatInfo
@@ -96,9 +111,11 @@ class Miniscript(DescriptorBase):
         for node in nodes:
             node.type, node.properties
         self.verify()
-        # stack needs a valid tree
+        # stack and ops need a valid tree
         for node in nodes:
             node.stack
+            if not self.taproot:
+                node.ops
         if self.type != "B":
             raise DescriptorError("Top level miniscript should be 'B'")
         if self.taproot:
@@ -124,6 +141,11 @@ class Miniscript(DescriptorBase):
                     "Satisfaction exceeds %d stack items" % MAX_STACK_SIZE
                 )
         else:
+            count, ops_sat, _ = self.ops
+            if count + ops_sat > MAX_OPS_PER_SCRIPT:
+                raise MiniscriptError(
+                    "Satisfaction exceeds %d ops" % MAX_OPS_PER_SCRIPT
+                )
             if stack[0] + 1 > MAX_STANDARD_P2WSH_STACK_ITEMS:
                 raise MiniscriptError(
                     "Satisfaction exceeds %d witness items"
@@ -173,6 +195,11 @@ class Miniscript(DescriptorBase):
         return self._cached("properties")
 
     @property
+    def ops(self):
+        """(ops, multisig keys to sat, to dsat)"""
+        return self._cached("ops")
+
+    @property
     def stack(self):
         """(sat, dsat) stack sizes"""
         return self._cached("stack")
@@ -186,6 +213,9 @@ class Miniscript(DescriptorBase):
 
     def calc_properties(self):
         return self.PROPS
+
+    def calc_ops(self):
+        return self.OPS
 
     def calc_stack(self):
         return self.STACK
@@ -269,7 +299,8 @@ class Miniscript(DescriptorBase):
 
 class JustZero(Miniscript):
     TYPE = "B"
-    PROPS = "zudesmk"
+    PROPS = "zudesmxk"
+    OPS = (0, None, 0)
     STACK = (None, PUSH)
 
     def inner_compile(self):
@@ -281,7 +312,8 @@ class JustZero(Miniscript):
 
 class JustOne(Miniscript):
     TYPE = "B"
-    PROPS = "zufmk"
+    PROPS = "zufmxk"
+    OPS = (0, 0, None)
     STACK = (PUSH, None)
 
     def inner_compile(self):
@@ -309,7 +341,8 @@ class PkK(OneArg):
     NAME = "pk_k"
     ARGCLS = Key
     TYPE = "K"
-    PROPS = "onudesmk"
+    PROPS = "onudesmxk"
+    OPS = (0, 0, 0)
     STACK = (PUSH, PUSH)
 
     def inner_compile(self):
@@ -324,7 +357,8 @@ class PkH(OneArg):
     NAME = "pk_h"
     ARGCLS = KeyHash
     TYPE = "K"
-    PROPS = "nudesmk"
+    PROPS = "nudesmxk"
+    OPS = (3, 0, 0)
     STACK = (_cat(DUP, HASH, PUSH, EQUALVERIFY),) * 2
 
     def inner_compile(self):
@@ -339,6 +373,7 @@ class Older(OneArg):
     NAME = "older"
     ARGCLS = Number
     TYPE = "B"
+    OPS = (1, 0, None)
     STACK = (_cat(PUSH, NOP), None)
 
     def inner_compile(self):
@@ -353,7 +388,7 @@ class Older(OneArg):
 
     def calc_properties(self):
         # relative lock, g: time, h: height
-        return "zfmk" + ("g" if self.arg.num & SEQUENCE_LOCKTIME_TYPE_FLAG else "h")
+        return "zfmxk" + ("g" if self.arg.num & SEQUENCE_LOCKTIME_TYPE_FLAG else "h")
 
     def __len__(self):
         return self.len_args() + 1
@@ -368,7 +403,7 @@ class After(Older):
 
     def calc_properties(self):
         # absolute lock, i: time, j: height
-        return "zfmk" + ("i" if self.arg.num >= LOCKTIME_THRESHOLD else "j")
+        return "zfmxk" + ("i" if self.arg.num >= LOCKTIME_THRESHOLD else "j")
 
 
 class Sha256(OneArg):
@@ -377,6 +412,7 @@ class Sha256(OneArg):
     ARGCLS = Raw32
     TYPE = "B"
     PROPS = "onudmk"
+    OPS = (4, 0, None)
     STACK = (_cat(SIZE, PUSH, EQUALVERIFY, HASH, PUSH, EQUAL), None)
 
     def inner_compile(self):
@@ -436,7 +472,7 @@ class AndOr(Miniscript):
 
     def calc_properties(self):
         px, py, pz = [arg.properties for arg in self.args]
-        props = _locks(_locks_and(px, py), pz)
+        props = "x" + _locks(_locks_and(px, py), pz)
         props += _in_all("z", px, py, pz) + _in_all("u", py, pz) + _in_all("d", pz)
         if ("z" in px and "o" in py and "o" in pz) or (
             "o" in px and "z" in py and "z" in pz
@@ -449,6 +485,14 @@ class AndOr(Miniscript):
         if "e" in px and _in_any("s", px, py, pz):
             props += _in_all("m", px, py, pz)
         return props
+
+    def calc_ops(self):
+        x, y, z = [arg.ops for arg in self.args]
+        return (
+            3 + x[0] + y[0] + z[0],
+            _max(_add(y[1], x[1]), _add(x[2], z[1])),
+            _add(x[2], z[2]),
+        )
 
     def calc_stack(self):
         x, y, z = [arg.stack for arg in self.args]
@@ -498,12 +542,16 @@ class AndV(Miniscript):
     def calc_properties(self):
         px, py = [arg.properties for arg in self.args]
         props = _inputs(px, py) + _locks_and(px, py)
-        props += _in_all("m", px, py) + _in_any("s", px, py) + _in_all("u", py)
+        props += _in_all("m", px, py) + _in_any("s", px, py) + _in_all("ux", py)
         if "n" in px or ("z" in px and "n" in py):
             props += "n"
         if "f" in py or "s" in px:
             props += "f"
         return props
+
+    def calc_ops(self):
+        x, y = [arg.ops for arg in self.args]
+        return (x[0] + y[0], _add(x[1], y[1]), None)
 
     def calc_stack(self):
         x, y = [arg.stack for arg in self.args]
@@ -533,7 +581,7 @@ class AndB(Miniscript):
 
     def calc_properties(self):
         px, py = [arg.properties for arg in self.args]
-        props = "u" + _inputs(px, py) + _locks_and(px, py)
+        props = "ux" + _inputs(px, py) + _locks_and(px, py)
         props += _in_all("dm", px, py) + _in_any("s", px, py)
         if "n" in px or ("z" in px and "n" in py):
             props += "n"
@@ -546,6 +594,10 @@ class AndB(Miniscript):
         ):
             props += "f"
         return props
+
+    def calc_ops(self):
+        x, y = [arg.ops for arg in self.args]
+        return (1 + x[0] + y[0], _add(x[1], y[1]), _add(x[2], y[2]))
 
     def calc_stack(self):
         x, y = [arg.stack for arg in self.args]
@@ -615,10 +667,18 @@ class OrB(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = "du" + _inputs(px, pz) + _locks(px, pz) + _in_all("se", px, pz)
+        props = "dux" + _inputs(px, pz) + _locks(px, pz) + _in_all("se", px, pz)
         if "e" in px and "e" in pz and _in_any("s", px, pz):
             props += _in_all("m", px, pz)
         return props
+
+    def calc_ops(self):
+        x, z = [arg.ops for arg in self.args]
+        return (
+            1 + x[0] + z[0],
+            _max(_add(x[1], z[2]), _add(z[1], x[2])),
+            _add(x[2], z[2]),
+        )
 
     def calc_stack(self):
         x, z = [arg.stack for arg in self.args]
@@ -654,12 +714,16 @@ class OrC(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = "f" + _locks(px, pz) + _in_all("zs", px, pz)
+        props = "fx" + _locks(px, pz) + _in_all("zs", px, pz)
         if "o" in px and "z" in pz:
             props += "o"
         if "e" in px and _in_any("s", px, pz):
             props += _in_all("m", px, pz)
         return props
+
+    def calc_ops(self):
+        x, z = [arg.ops for arg in self.args]
+        return (2 + x[0] + z[0], _max(x[1], _add(z[1], x[2])), None)
 
     def calc_stack(self):
         x, z = [arg.stack for arg in self.args]
@@ -692,12 +756,16 @@ class OrD(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = _locks(px, pz) + _in_all("zs", px, pz) + _in_all("ufde", pz)
+        props = "x" + _locks(px, pz) + _in_all("zs", px, pz) + _in_all("ufde", pz)
         if "o" in px and "z" in pz:
             props += "o"
         if "e" in px and _in_any("s", px, pz):
             props += _in_all("m", px, pz)
         return props
+
+    def calc_ops(self):
+        x, z = [arg.ops for arg in self.args]
+        return (3 + x[0] + z[0], _max(x[1], _add(z[1], x[2])), _add(x[2], z[2]))
 
     def calc_stack(self):
         x, z = [arg.stack for arg in self.args]
@@ -739,7 +807,7 @@ class OrI(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = _locks(px, pz) + _in_all("ufs", px, pz) + _in_any("d", px, pz)
+        props = "x" + _locks(px, pz) + _in_all("ufs", px, pz) + _in_any("d", px, pz)
         if "z" in px and "z" in pz:
             props += "o"
         if _in_any("f", px, pz):
@@ -747,6 +815,10 @@ class OrI(Miniscript):
         if _in_any("s", px, pz):
             props += _in_all("m", px, pz)
         return props
+
+    def calc_ops(self):
+        x, z = [arg.ops for arg in self.args]
+        return (3 + x[0] + z[0], _max(x[1], z[1]), _max(x[2], z[2]))
 
     def calc_stack(self):
         x, z = [arg.stack for arg in self.args]
@@ -824,6 +896,11 @@ class Thresh(Miniscript):
                 best[j] = cat(cost, last) if i else cost
         return best[k], best[0]
 
+    def calc_ops(self):
+        ops = [arg.ops for arg in self.args[1:]]
+        sat, dsat = self._best([x[1:] for x in ops], 0, _add, _max)
+        return (sum([x[0] + 1 for x in ops]), sat, dsat)
+
     def calc_stack(self):
         stacks = [arg.stack for arg in self.args[1:]]
         sat, dsat = self._best(stacks, BINOP, _cat, _union)
@@ -863,6 +940,11 @@ class Multi(Miniscript):
                 "multi: 1 <= k <= %d, got %d" % ((len(self.args) - 1), self.args[0].num)
             )
 
+    def calc_ops(self):
+        # CHECKMULTISIG counts its keys as ops
+        n = len(self.args) - 1
+        return (1, n, n)
+
     def calc_stack(self):
         # k+1 elements in, up to n+k+3
         k, n = self.args[0].num, len(self.args) - 1
@@ -898,6 +980,9 @@ class MultiA(Multi):
 
     def __len__(self):
         return self.len_args() + len(self.args)
+
+    def calc_ops(self):
+        return (len(self.args), 0, 0)
 
     def calc_stack(self):
         # n sigs in, up to n+1
@@ -984,6 +1069,8 @@ OPERATOR_NAMES = [cls.NAME for cls in OPERATORS]
 
 class Wrapper(OneArg):
     ARGCLS = Miniscript
+    # non-push opcodes added
+    NOPS = 1
 
     @property
     def op(self):
@@ -1000,6 +1087,10 @@ class Wrapper(OneArg):
         # X's timelocks are always kept
         return props + _in_all(keep + "ghijk", self.arg.properties)
 
+    def calc_ops(self):
+        x = self.arg.ops
+        return (self.NOPS + x[0], x[1], x[2])
+
     def calc_stack(self):
         return self.arg.stack
 
@@ -1007,6 +1098,7 @@ class Wrapper(OneArg):
 class A(Wrapper):
     # TOALTSTACK [X] FROMALTSTACK
     TYPE = "W"
+    NOPS = 2
 
     def inner_compile(self):
         return b"\x6b" + self.carg + b"\x6c"
@@ -1020,7 +1112,7 @@ class A(Wrapper):
             raise MiniscriptError("a: X should be B")
 
     def calc_properties(self):
-        return self._keep("", "udfems")
+        return self._keep("x", "udfems")
 
 
 class S(Wrapper):
@@ -1041,7 +1133,7 @@ class S(Wrapper):
             raise MiniscriptError("s: X should be o")
 
     def calc_properties(self):
-        return self._keep("", "udfems")
+        return self._keep("", "udfemsx")
 
 
 class C(Wrapper):
@@ -1106,13 +1198,17 @@ class D(Wrapper):
     def calc_properties(self):
         # u only in tapscript, where MINIMALIF is consensus
         # https://github.com/bitcoin/bitcoin/pull/24906
-        props = self._keep("ndu" if self.taproot else "nd", "ms")
+        props = self._keep("ndux" if self.taproot else "ndx", "ms")
         px = self.arg.properties
         if "z" in px:
             props += "o"
         if "f" in px:
             props += "e"
         return props
+
+    def calc_ops(self):
+        x = self.arg.ops
+        return (3 + x[0], x[1], 0)
 
     def calc_stack(self):
         return (_cat(DUP, IF, self.arg.stack[0]), _cat(DUP, IF))
@@ -1135,7 +1231,12 @@ class V(Wrapper):
             raise MiniscriptError("v: X should be B")
 
     def calc_properties(self):
-        return self._keep("f", "zonms")
+        return self._keep("fx", "zonms")
+
+    def calc_ops(self):
+        # x: VERIFY can't merge with the last opcode
+        x = self.arg.ops
+        return (x[0] + int("x" in self.arg.properties), x[1], None)
 
     def calc_stack(self):
         return (_cat(self.arg.stack[0], VERIFY), None)
@@ -1156,10 +1257,14 @@ class J(Wrapper):
             raise MiniscriptError("j: X should be n")
 
     def calc_properties(self):
-        props = self._keep("nd", "oums")
+        props = self._keep("ndx", "oums")
         if "f" in self.arg.properties:
             props += "e"
         return props
+
+    def calc_ops(self):
+        x = self.arg.ops
+        return (4 + x[0], x[1], 0)
 
     def calc_stack(self):
         head = _cat(SIZE, ZERO_NOT_EQUAL, IF)
@@ -1182,7 +1287,7 @@ class N(Wrapper):
             raise MiniscriptError("n: X should be B")
 
     def calc_properties(self):
-        return self._keep("u", "zondfems")
+        return self._keep("ux", "zondfems")
 
 
 class L(Wrapper):
