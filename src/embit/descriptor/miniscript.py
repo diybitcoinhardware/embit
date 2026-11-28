@@ -4,11 +4,41 @@ from .base import DescriptorBase
 from .arguments import Key, KeyHash, Number, Raw32, Raw20
 
 # BIP 379 limits, Core's values
+MAX_STANDARD_P2WSH_STACK_ITEMS = 100
 MAX_STANDARD_P2WSH_SCRIPT_SIZE = 3600
+MAX_STACK_SIZE = 1000
 # Core's MaxScriptSize() for tapscript
 MAX_TAPSCRIPT_SIZE = 329482
 SEQUENCE_LOCKTIME_TYPE_FLAG = 1 << 22
 LOCKTIME_THRESHOLD = 500000000
+
+# Core's CalcStackSize(), None: no (dis)satisfaction
+
+
+# stack size: (netdiff, exec), Core's SatInfo
+
+
+def _cat(*parts):
+    res = (0, 0)
+    for b in parts:
+        if res is None or b is None:
+            return None
+        res = (res[0] + b[0], max(b[1], b[0] + res[1]))
+    return res
+
+
+def _union(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return (max(a[0], b[0]), max(a[1], b[1]))
+
+
+PUSH = DUP = SIZE = (-1, 0)
+NOP = HASH = ZERO_NOT_EQUAL = (0, 0)
+IF = BINOP = EQUAL = CHECKSIG = VERIFY = (1, 1)
+EQUALVERIFY = (2, 2)
 
 
 def _in_all(chars, *props):
@@ -66,6 +96,9 @@ class Miniscript(DescriptorBase):
         for node in nodes:
             node.type, node.properties
         self.verify()
+        # stack needs a valid tree
+        for node in nodes:
+            node.stack
         if self.type != "B":
             raise DescriptorError("Top level miniscript should be 'B'")
         if self.taproot:
@@ -81,6 +114,21 @@ class Miniscript(DescriptorBase):
             raise MiniscriptError("Miniscript is satisfiable without a signature")
         if "k" not in props:
             raise MiniscriptError("Miniscript mixes height and time locks")
+        stack = self.stack[0]
+        if stack is None:
+            raise MiniscriptError("Miniscript is not satisfiable")
+        # +1: the B result
+        if self.taproot:
+            if stack[1] + 1 > MAX_STACK_SIZE:
+                raise MiniscriptError(
+                    "Satisfaction exceeds %d stack items" % MAX_STACK_SIZE
+                )
+        else:
+            if stack[0] + 1 > MAX_STANDARD_P2WSH_STACK_ITEMS:
+                raise MiniscriptError(
+                    "Satisfaction exceeds %d witness items"
+                    % MAX_STANDARD_P2WSH_STACK_ITEMS
+                )
 
     @property
     def keys(self):
@@ -124,6 +172,11 @@ class Miniscript(DescriptorBase):
         """Core's type properties"""
         return self._cached("properties")
 
+    @property
+    def stack(self):
+        """(sat, dsat) stack sizes"""
+        return self._cached("stack")
+
     def equivalent(self):
         """What this is shorthand for, or itself"""
         return self
@@ -133,6 +186,9 @@ class Miniscript(DescriptorBase):
 
     def calc_properties(self):
         return self.PROPS
+
+    def calc_stack(self):
+        return self.STACK
 
     @classmethod
     def read_from(cls, s, taproot=False):
@@ -214,6 +270,7 @@ class Miniscript(DescriptorBase):
 class JustZero(Miniscript):
     TYPE = "B"
     PROPS = "zudesmk"
+    STACK = (None, PUSH)
 
     def inner_compile(self):
         return Number(0).compile()
@@ -225,6 +282,7 @@ class JustZero(Miniscript):
 class JustOne(Miniscript):
     TYPE = "B"
     PROPS = "zufmk"
+    STACK = (PUSH, None)
 
     def inner_compile(self):
         return Number(1).compile()
@@ -252,6 +310,7 @@ class PkK(OneArg):
     ARGCLS = Key
     TYPE = "K"
     PROPS = "onudesmk"
+    STACK = (PUSH, PUSH)
 
     def inner_compile(self):
         return self.carg
@@ -266,6 +325,7 @@ class PkH(OneArg):
     ARGCLS = KeyHash
     TYPE = "K"
     PROPS = "nudesmk"
+    STACK = (_cat(DUP, HASH, PUSH, EQUALVERIFY),) * 2
 
     def inner_compile(self):
         return b"\x76\xa9" + self.carg + b"\x88"
@@ -279,6 +339,7 @@ class Older(OneArg):
     NAME = "older"
     ARGCLS = Number
     TYPE = "B"
+    STACK = (_cat(PUSH, NOP), None)
 
     def inner_compile(self):
         return self.carg + b"\xb2"
@@ -316,6 +377,7 @@ class Sha256(OneArg):
     ARGCLS = Raw32
     TYPE = "B"
     PROPS = "onudmk"
+    STACK = (_cat(SIZE, PUSH, EQUALVERIFY, HASH, PUSH, EQUAL), None)
 
     def inner_compile(self):
         return b"\x82" + Number(32).compile() + b"\x88\xa8" + self.carg + b"\x87"
@@ -388,6 +450,13 @@ class AndOr(Miniscript):
             props += _in_all("m", px, py, pz)
         return props
 
+    def calc_stack(self):
+        x, y, z = [arg.stack for arg in self.args]
+        return (
+            _union(_cat(x[0], IF, y[0]), _cat(x[1], IF, z[0])),
+            _cat(x[1], IF, z[1]),
+        )
+
     def inner_compile(self):
         return (
             self.args[0].compile()
@@ -436,6 +505,10 @@ class AndV(Miniscript):
             props += "f"
         return props
 
+    def calc_stack(self):
+        x, y = [arg.stack for arg in self.args]
+        return (_cat(x[0], y[0]), None)
+
 
 class AndB(Miniscript):
     # [X] [Y] BOOLAND
@@ -473,6 +546,10 @@ class AndB(Miniscript):
         ):
             props += "f"
         return props
+
+    def calc_stack(self):
+        x, y = [arg.stack for arg in self.args]
+        return (_cat(x[0], y[0], BINOP), _cat(x[1], y[1], BINOP))
 
 
 class AndN(Miniscript):
@@ -543,6 +620,13 @@ class OrB(Miniscript):
             props += _in_all("m", px, pz)
         return props
 
+    def calc_stack(self):
+        x, z = [arg.stack for arg in self.args]
+        return (
+            _cat(_union(_cat(x[0], z[1]), _cat(x[1], z[0])), BINOP),
+            _cat(x[1], z[1], BINOP),
+        )
+
 
 class OrC(Miniscript):
     # [X] NOTIF [Z] ENDIF
@@ -577,6 +661,10 @@ class OrC(Miniscript):
             props += _in_all("m", px, pz)
         return props
 
+    def calc_stack(self):
+        x, z = [arg.stack for arg in self.args]
+        return (_union(_cat(x[0], IF), _cat(x[1], IF, z[0])), None)
+
 
 class OrD(Miniscript):
     # [X] IFDUP NOTIF [Z] ENDIF
@@ -610,6 +698,14 @@ class OrD(Miniscript):
         if "e" in px and _in_any("s", px, pz):
             props += _in_all("m", px, pz)
         return props
+
+    def calc_stack(self):
+        x, z = [arg.stack for arg in self.args]
+        # IFDUP only copies a nonzero result
+        return (
+            _union(_cat(x[0], (-1, 0), IF), _cat(x[1], (0, 0), IF, z[0])),
+            _cat(x[1], (0, 0), IF, z[1]),
+        )
 
 
 class OrI(Miniscript):
@@ -651,6 +747,10 @@ class OrI(Miniscript):
         if _in_any("s", px, pz):
             props += _in_all("m", px, pz)
         return props
+
+    def calc_stack(self):
+        x, z = [arg.stack for arg in self.args]
+        return (_cat(IF, _union(x[0], z[0])), _cat(IF, _union(x[1], z[1])))
 
 
 class Thresh(Miniscript):
@@ -711,6 +811,24 @@ class Thresh(Miniscript):
             locks = _locks(*parr)
         return props + locks
 
+    def _best(self, costs, last, cat, union):
+        # best[j]: largest cost with j children satisfied, or None.
+        # last follows every child but the first
+        k = self.args[0].num
+        best = [cat()] + [None] * k
+        for i, (sat, dsat) in enumerate(costs):
+            for j in range(min(i + 1, k), -1, -1):
+                cost = cat(best[j], dsat)
+                if j > 0:
+                    cost = union(cost, cat(best[j - 1], sat))
+                best[j] = cat(cost, last) if i else cost
+        return best[k], best[0]
+
+    def calc_stack(self):
+        stacks = [arg.stack for arg in self.args[1:]]
+        sat, dsat = self._best(stacks, BINOP, _cat, _union)
+        return (_cat(sat, PUSH, EQUAL), _cat(dsat, PUSH, EQUAL))
+
 
 class Multi(Miniscript):
     # <k> <key1> ... <keyn> <n> CHECKMULTISIG
@@ -745,6 +863,11 @@ class Multi(Miniscript):
                 "multi: 1 <= k <= %d, got %d" % ((len(self.args) - 1), self.args[0].num)
             )
 
+    def calc_stack(self):
+        # k+1 elements in, up to n+k+3
+        k, n = self.args[0].num, len(self.args) - 1
+        return ((k, k + n + 2),) * 2
+
 
 class Sortedmulti(Multi):
     # <k> <key1> ... <keyn> <n> CHECKMULTISIG
@@ -775,6 +898,11 @@ class MultiA(Multi):
 
     def __len__(self):
         return self.len_args() + len(self.args)
+
+    def calc_stack(self):
+        # n sigs in, up to n+1
+        n = len(self.args) - 1
+        return ((n - 1, n),) * 2
 
 
 class SortedmultiA(MultiA):
@@ -872,6 +1000,9 @@ class Wrapper(OneArg):
         # X's timelocks are always kept
         return props + _in_all(keep + "ghijk", self.arg.properties)
 
+    def calc_stack(self):
+        return self.arg.stack
+
 
 class A(Wrapper):
     # TOALTSTACK [X] FROMALTSTACK
@@ -931,6 +1062,10 @@ class C(Wrapper):
     def calc_properties(self):
         return self._keep("us", "ondfem")
 
+    def calc_stack(self):
+        x = self.arg.stack
+        return (_cat(x[0], CHECKSIG), _cat(x[1], CHECKSIG))
+
 
 class T(Wrapper):
     # [X] 1
@@ -979,6 +1114,9 @@ class D(Wrapper):
             props += "e"
         return props
 
+    def calc_stack(self):
+        return (_cat(DUP, IF, self.arg.stack[0]), _cat(DUP, IF))
+
 
 class V(Wrapper):
     # [X] VERIFY (or VERIFY version of last opcode in [X])
@@ -998,6 +1136,9 @@ class V(Wrapper):
 
     def calc_properties(self):
         return self._keep("f", "zonms")
+
+    def calc_stack(self):
+        return (_cat(self.arg.stack[0], VERIFY), None)
 
 
 class J(Wrapper):
@@ -1019,6 +1160,10 @@ class J(Wrapper):
         if "f" in self.arg.properties:
             props += "e"
         return props
+
+    def calc_stack(self):
+        head = _cat(SIZE, ZERO_NOT_EQUAL, IF)
+        return (_cat(head, self.arg.stack[0]), head)
 
 
 class N(Wrapper):

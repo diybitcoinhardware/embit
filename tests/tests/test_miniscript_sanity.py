@@ -41,6 +41,16 @@ def tr(ms):
     return Descriptor.from_string("tr(%s,%s)" % (INTERNAL, ms))
 
 
+def multi_chain(last_k):
+    def multi(i, k):
+        return "multi(%d,%s)" % (k, ",".join(KEYS[20 * i : 20 * i + 20]))
+
+    ms = multi(4, last_k)
+    for i in range(3, -1, -1):
+        ms = "and_v(v:%s,%s)" % (multi(i, 20), ms)
+    return ms
+
+
 def pad(ms, n):
     while n:
         if n >= 42:
@@ -71,6 +81,11 @@ class MiniscriptSanityTest(TestCase):
         self.assert_accepted("pk(%s)" % KEYS[0])
         self.assert_accepted("and_v(v:pk(%s),older(10))" % KEYS[0])
 
+    def test_satisfiable(self):
+        for ms in ["u:0", "jjdv:0", "0", "and_v(v:pk(%s),0)" % KEYS[0]]:
+            self.assert_rejected(ms)
+        self.assert_accepted("or_d(pk(%s),0)" % KEYS[0])
+
     def test_malleable(self):
         a, b = KEYS[:2]
         for ms in [
@@ -95,6 +110,23 @@ class MiniscriptSanityTest(TestCase):
             "and_v(v:older(4194303),pk(%s))" % a,
         ]:
             self.assert_accepted(ms)
+
+    def test_p2wsh_stack_limit(self):
+        """100 witness items"""
+        wsh(multi_chain(15))
+        with self.assertRaises(DescriptorError):
+            wsh(multi_chain(16))
+
+    def test_tapscript_stack_limit(self):
+        """1000 stack items"""
+
+        def thresh(n):
+            subs = ["s:pk(%s)" % KEYS[i % len(KEYS)] for i in range(1, n)]
+            return "thresh(1,pk(%s),%s)" % (KEYS[0], ",".join(subs))
+
+        Miniscript.from_string(thresh(999), taproot=True).verify_sane()
+        with self.assertRaises(DescriptorError):
+            Miniscript.from_string(thresh(1000), taproot=True).verify_sane()
 
     def test_p2wsh_script_size(self):
         multis = [
@@ -171,7 +203,7 @@ class MiniscriptSanityTest(TestCase):
             tree = OrD(tree, Pk(k, **tp), **tp)
         t = time.time()
         tree.verify_sane()
-        self.assertEqual(CountedPk.calls, 2)
+        self.assertEqual(CountedPk.calls, 3)
         self.assertTrue(time.time() - t < 1)
 
     def test_context_mismatch(self):
