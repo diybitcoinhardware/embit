@@ -152,6 +152,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `older(10)` or `ripemd160(H)`
   - scripts that mix height and time locks of the same kind under an "and",
     such as `and_v(v:after(1),and_v(v:after(500000000),pk(A)))`
+  - in `wsh()`, scripts over 3600 bytes
+  - in `tr()`, leaves over 329482 bytes
   The check is `Miniscript.verify_sane()`. Duplicate keys in `wsh()` are
   not checked yet. Bare `sh()` miniscript is not checked.
 

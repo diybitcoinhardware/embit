@@ -1,8 +1,9 @@
 """Miniscript sanity (BIP 379), verdicts checked against Core's getdescriptorinfo"""
 
+import sys
 import time
 from binascii import hexlify
-from unittest import TestCase
+from unittest import TestCase, skipIf
 from embit.ec import PrivateKey
 from embit.descriptor import Descriptor
 from embit.descriptor.arguments import Key, Number
@@ -12,7 +13,9 @@ from embit.descriptor.miniscript import (
     Miniscript,
     Multi,
     MultiA,
+    Older,
     OrD,
+    OrI,
     Pk,
     V,
 )
@@ -36,6 +39,17 @@ def wsh(ms):
 
 def tr(ms):
     return Descriptor.from_string("tr(%s,%s)" % (INTERNAL, ms))
+
+
+def pad(ms, n):
+    while n:
+        if n >= 42:
+            n, ms = n - 39, "and_v(v:sha256(%s),%s)" % (H32, ms)
+        elif n % 3 == 0 or n > 5:
+            n, ms = n - 3, "and_v(v:older(1),%s)" % ms
+        else:
+            n, ms = 0, "and_v(v:older(%d),%s)" % (17 if n == 4 else 128, ms)
+    return ms
 
 
 class MiniscriptSanityTest(TestCase):
@@ -81,6 +95,44 @@ class MiniscriptSanityTest(TestCase):
             "and_v(v:older(4194303),pk(%s))" % a,
         ]:
             self.assert_accepted(ms)
+
+    def test_p2wsh_script_size(self):
+        multis = [
+            "multi(1,%s)" % ",".join(KEYS[20 * i : 20 * i + 20]) for i in range(5)
+        ]
+        base = "or_i(or_i(%s,%s),or_i(%s,or_i(%s,%s)))" % tuple(multis)
+        size = len(Miniscript.from_string(base).compile())
+        ok, too_big = pad(base, 3600 - size), pad(base, 3601 - size)
+        self.assertEqual(len(Miniscript.from_string(ok).compile()), 3600)
+        self.assertEqual(len(Miniscript.from_string(too_big).compile()), 3601)
+        wsh(ok)
+        with self.assertRaises(DescriptorError):
+            wsh(too_big)
+
+    @skipIf(sys.implementation.name == "micropython", "330kB script")
+    def test_tapscript_script_size(self):
+        """329482 bytes"""
+        k = Key.from_string(KEYS[0], taproot=True)
+
+        def tree(leaves):
+            if len(leaves) == 1:
+                return leaves[0]
+            h = len(leaves) // 2
+            return OrI(tree(leaves[:h]), tree(leaves[h:]), taproot=True)
+
+        sizes = [808] * 4 + [807] * 8
+        base = tree([MultiA(Number(1), *([k] * n), taproot=True) for n in sizes])
+        for last, size in ((1, 329482), (17, 329483)):
+            ms = base
+            for n in [1] * 10 + [last]:
+                older = Older(Number(n), taproot=True)
+                ms = AndV(V(older, taproot=True), ms, taproot=True)
+            self.assertEqual(len(ms.compile()), size)
+            if size == 329482:
+                ms.verify_sane()
+            else:
+                with self.assertRaises(DescriptorError):
+                    ms.verify_sane()
 
     def test_valid_vectors_still_parse(self):
         a, b, c = KEYS[:3]

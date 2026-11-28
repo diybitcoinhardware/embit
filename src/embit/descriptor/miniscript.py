@@ -3,6 +3,10 @@ from .errors import DescriptorError, MiniscriptError
 from .base import DescriptorBase
 from .arguments import Key, KeyHash, Number, Raw32, Raw20
 
+# BIP 379 limits, Core's values
+MAX_STANDARD_P2WSH_SCRIPT_SIZE = 3600
+# Core's MaxScriptSize() for tapscript
+MAX_TAPSCRIPT_SIZE = 329482
 SEQUENCE_LOCKTIME_TYPE_FLAG = 1 << 22
 LOCKTIME_THRESHOLD = 500000000
 
@@ -64,6 +68,12 @@ class Miniscript(DescriptorBase):
         self.verify()
         if self.type != "B":
             raise DescriptorError("Top level miniscript should be 'B'")
+        if self.taproot:
+            max_size = MAX_TAPSCRIPT_SIZE
+        else:
+            max_size = MAX_STANDARD_P2WSH_SCRIPT_SIZE
+        if len(self.compile()) > max_size:
+            raise MiniscriptError("Script is larger than %d bytes" % max_size)
         props = self.properties
         if "m" not in props:
             raise MiniscriptError("Miniscript is malleable")
