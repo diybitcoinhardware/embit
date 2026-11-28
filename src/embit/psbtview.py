@@ -1172,18 +1172,20 @@ class PSBTView:
                         bip32_derivations[(pub, derivation)] = True
 
         # get derived keys for signing
-        derived_keypairs = OrderedDict()  # (prv, pub)
+        derived_keypairs = OrderedDict()  # (prv, pub) -> sec of prv
         for pub, derivation in bip32_derivations:
             hdkey = derive_hdkey(root, derivation)
             if hdkey is None:
                 # derivation doesn't match - go to next candidate
                 continue
 
-            if hdkey.xonly() != pub.xonly():
+            # one public key derivation, kept for the script check below
+            derived_sec = hdkey.sec()
+            if derived_sec[1:] != pub.xonly():
                 raise PSBTError("Derivation path doesn't look right")
             # Insert into derived_keypairs if not present
             if (hdkey.key, pub) not in derived_keypairs:
-                derived_keypairs[(hdkey.key, pub)] = True
+                derived_keypairs[(hdkey.key, pub)] = derived_sec
 
         counter = 0
         # sign with taproot key
@@ -1226,10 +1228,9 @@ class PSBTView:
             inp.partial_sigs[rootpub] = sig.serialize() + bytes([inp_sighash])
             counter += 1
             self._update_tx_modifiable(inp_sighash)
-        for prv, pub in derived_keypairs:
+        for (prv, pub), derived_sec in derived_keypairs.items():
             # A derivation record is the PSBT creator's claim. As for the
             # root key above, sign only where the script uses the key.
-            derived_sec = prv.get_public_key().sec()
             if (
                 derived_sec not in sc.data
                 and hashes.hash160(derived_sec) not in sc.data

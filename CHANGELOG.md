@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `PSBT.sign_with()` and `PSBTView.sign_with()` signed with every key derived
+  from an input's `bip32_derivations`, whether or not the input's script uses
+  it. A derived key now signs only where its public key or its hash is in the
+  script, the check the root key already had.
 - `InputScope.update()` clears the verified state when it merges prevout or
   UTXO data, keeps a compressed UTXO together with its transaction hash and
   output index, and discards stale caches when the prevout or full previous

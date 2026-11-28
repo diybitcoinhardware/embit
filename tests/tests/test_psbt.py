@@ -132,14 +132,19 @@ class KeyInScriptTest(TestCase):
 
     ROOT = HDKey.from_seed(bytes(range(32)))
     PATH = "m/84h/1h/0h/0/0"
+    OTHER = "m/84h/1h/0h/0/1"
     SCRIPT_TYPES = ("p2wpkh", "p2sh-p2wpkh", "p2pkh", "p2wsh")
 
-    def ours(self):
-        return self.ROOT.derive(self.PATH).key.get_public_key()
+    def key_at(self, path):
+        return self.ROOT.derive(path).key.get_public_key()
 
-    def psbt(self, script_type, version, pays):
+    def ours(self):
+        return self.key_at(self.PATH)
+
+    def psbt(self, script_type, version, pays, named=(PATH,)):
         """One input of the given type paying `pays`, as raw bytes, with the
-        root's key at PATH named in its bip32_derivations either way."""
+        root's keys at the `named` paths in its bip32_derivations, in that
+        order, either way."""
         redeem_script = None
         witness_script = None
         if script_type == "p2wpkh":
@@ -167,16 +172,17 @@ class KeyInScriptTest(TestCase):
         inp.non_witness_utxo = previous
         inp.redeem_script = redeem_script
         inp.witness_script = witness_script
-        inp.bip32_derivations[self.ours()] = DerivationPath(
-            self.ROOT.my_fingerprint, bip32.parse_path(self.PATH)
-        )
+        for path in named:
+            inp.bip32_derivations[self.key_at(path)] = DerivationPath(
+                self.ROOT.my_fingerprint, bip32.parse_path(path)
+            )
         return psbt.serialize()
 
-    def cases(self, pays):
+    def cases(self, pays, named=(PATH,)):
         for script_type in self.SCRIPT_TYPES:
             for version in (None, 2):
                 label = "%s, version %r" % (script_type, version)
-                yield self.psbt(script_type, version, pays), label
+                yield self.psbt(script_type, version, pays, named), label
 
     def test_key_in_script_signs(self):
         pub = self.ours()
@@ -206,3 +212,21 @@ class KeyInScriptTest(TestCase):
             self.assertEqual(view.sign_with(self.ROOT, sigs), 0, label)
             # only the separator that ends the input
             self.assertEqual(sigs.getvalue(), b"\x00", label)
+
+    def test_only_the_key_in_script_signs(self):
+        # Two records name keys the root derives, and the script uses one of
+        # them. Whichever record comes first, the loop passes over the other
+        # key and still signs with the one the script uses.
+        pub = self.ours()
+        other = self.key_at(self.OTHER)
+        for named in ((self.OTHER, self.PATH), (self.PATH, self.OTHER)):
+            for raw, label in self.cases(pays=pub, named=named):
+                label = "%s, records %s" % (label, " then ".join(named))
+                psbt = PSBT.parse(raw)
+                self.assertEqual(psbt.sign_with(self.ROOT), 1, label)
+                self.assertEqual(list(psbt.inputs[0].partial_sigs), [pub], label)
+                sigs = BytesIO()
+                view = PSBTView.view(BytesIO(raw))
+                self.assertEqual(view.sign_with(self.ROOT, sigs), 1, label)
+                self.assertIn(pub.sec(), sigs.getvalue(), label)
+                self.assertNotIn(other.sec(), sigs.getvalue(), label)
