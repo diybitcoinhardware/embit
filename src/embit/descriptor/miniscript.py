@@ -50,6 +50,8 @@ class Miniscript(DescriptorBase):
         if self.type != "B":
             raise DescriptorError("Top level miniscript should be 'B'")
         props = self.properties
+        if "m" not in props:
+            raise MiniscriptError("Miniscript is malleable")
         if "s" not in props:
             raise MiniscriptError("Miniscript is satisfiable without a signature")
 
@@ -184,7 +186,7 @@ class Miniscript(DescriptorBase):
 
 class JustZero(Miniscript):
     TYPE = "B"
-    PROPS = "zuds"
+    PROPS = "zudesm"
 
     def inner_compile(self):
         return Number(0).compile()
@@ -195,7 +197,7 @@ class JustZero(Miniscript):
 
 class JustOne(Miniscript):
     TYPE = "B"
-    PROPS = "zu"
+    PROPS = "zufm"
 
     def inner_compile(self):
         return Number(1).compile()
@@ -222,7 +224,7 @@ class PkK(OneArg):
     NAME = "pk_k"
     ARGCLS = Key
     TYPE = "K"
-    PROPS = "ondus"
+    PROPS = "onudesm"
 
     def inner_compile(self):
         return self.carg
@@ -236,7 +238,7 @@ class PkH(OneArg):
     NAME = "pk_h"
     ARGCLS = KeyHash
     TYPE = "K"
-    PROPS = "ndus"
+    PROPS = "nudesm"
 
     def inner_compile(self):
         return b"\x76\xa9" + self.carg + b"\x88"
@@ -250,7 +252,7 @@ class Older(OneArg):
     NAME = "older"
     ARGCLS = Number
     TYPE = "B"
-    PROPS = "z"
+    PROPS = "zfm"
 
     def inner_compile(self):
         return self.carg + b"\xb2"
@@ -279,7 +281,7 @@ class Sha256(OneArg):
     NAME = "sha256"
     ARGCLS = Raw32
     TYPE = "B"
-    PROPS = "ondu"
+    PROPS = "onudm"
 
     def inner_compile(self):
         return b"\x82" + Number(32).compile() + b"\x88\xa8" + self.carg + b"\x87"
@@ -345,6 +347,10 @@ class AndOr(Miniscript):
             props += "o"
         if "s" in px or "s" in py:
             props += _in_all("s", pz)
+        if "s" in px or "f" in py:
+            props += _in_all("fe", pz)
+        if "e" in px and _in_any("s", px, py, pz):
+            props += _in_all("m", px, py, pz)
         return props
 
     def inner_compile(self):
@@ -388,9 +394,11 @@ class AndV(Miniscript):
     def calc_properties(self):
         px, py = [arg.properties for arg in self.args]
         props = _inputs(px, py)
-        props += _in_any("s", px, py) + _in_all("u", py)
+        props += _in_all("m", px, py) + _in_any("s", px, py) + _in_all("u", py)
         if "n" in px or ("z" in px and "n" in py):
             props += "n"
+        if "f" in py or "s" in px:
+            props += "f"
         return props
 
 
@@ -418,9 +426,17 @@ class AndB(Miniscript):
     def calc_properties(self):
         px, py = [arg.properties for arg in self.args]
         props = "u" + _inputs(px, py)
-        props += _in_all("d", px, py) + _in_any("s", px, py)
+        props += _in_all("dm", px, py) + _in_any("s", px, py)
         if "n" in px or ("z" in px and "n" in py):
             props += "n"
+        if "s" in px and "s" in py:
+            props += _in_all("e", px, py)
+        if (
+            ("f" in px and "f" in py)
+            or ("s" in px and "f" in px)
+            or ("s" in py and "f" in py)
+        ):
+            props += "f"
         return props
 
 
@@ -487,7 +503,10 @@ class OrB(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        return "du" + _inputs(px, pz) + _in_all("s", px, pz)
+        props = "du" + _inputs(px, pz) + _in_all("se", px, pz)
+        if "e" in px and "e" in pz and _in_any("s", px, pz):
+            props += _in_all("m", px, pz)
+        return props
 
 
 class OrC(Miniscript):
@@ -516,9 +535,11 @@ class OrC(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = _in_all("zs", px, pz)
+        props = "f" + _in_all("zs", px, pz)
         if "o" in px and "z" in pz:
             props += "o"
+        if "e" in px and _in_any("s", px, pz):
+            props += _in_all("m", px, pz)
         return props
 
 
@@ -548,9 +569,11 @@ class OrD(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = _in_all("zs", px, pz) + _in_all("ud", pz)
+        props = _in_all("zs", px, pz) + _in_all("ufde", pz)
         if "o" in px and "z" in pz:
             props += "o"
+        if "e" in px and _in_any("s", px, pz):
+            props += _in_all("m", px, pz)
         return props
 
 
@@ -585,9 +608,13 @@ class OrI(Miniscript):
 
     def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        props = _in_all("us", px, pz) + _in_any("d", px, pz)
+        props = _in_all("ufs", px, pz) + _in_any("d", px, pz)
         if "z" in px and "z" in pz:
             props += "o"
+        if _in_any("f", px, pz):
+            props += _in_any("e", px, pz)
+        if _in_any("s", px, pz):
+            props += _in_all("m", px, pz)
         return props
 
 
@@ -634,6 +661,11 @@ class Thresh(Miniscript):
         parr = [arg.properties for arg in self.args[1:]]
         unsigned = len([p for p in parr if "s" not in p])
         props = "du" + _inputs(*parr)
+        em = _in_all("em", *parr)
+        if unsigned == 0 and "e" in em:
+            props += "e"
+        if unsigned <= k and em == "em":
+            props += "m"
         if unsigned < k:
             props += "s"
         return props
@@ -645,7 +677,7 @@ class Multi(Miniscript):
     NARGS = None
     ARGCLS = (Number, Key)
     TYPE = "B"
-    PROPS = "ndus"
+    PROPS = "nudesm"
     _expected_taproot = False
 
     def __init__(self, *args, **kwargs):
@@ -815,7 +847,7 @@ class A(Wrapper):
             raise MiniscriptError("a: X should be B")
 
     def calc_properties(self):
-        return self._keep("", "uds")
+        return self._keep("", "udfems")
 
 
 class S(Wrapper):
@@ -836,7 +868,7 @@ class S(Wrapper):
             raise MiniscriptError("s: X should be o")
 
     def calc_properties(self):
-        return self._keep("", "uds")
+        return self._keep("", "udfems")
 
 
 class C(Wrapper):
@@ -855,7 +887,7 @@ class C(Wrapper):
             raise MiniscriptError("c: X should be K")
 
     def calc_properties(self):
-        return self._keep("us", "ond")
+        return self._keep("us", "ondfem")
 
 
 class T(Wrapper):
@@ -897,9 +929,12 @@ class D(Wrapper):
     def calc_properties(self):
         # u only in tapscript, where MINIMALIF is consensus
         # https://github.com/bitcoin/bitcoin/pull/24906
-        props = self._keep("ndu" if self.taproot else "nd", "s")
-        if "z" in self.arg.properties:
+        props = self._keep("ndu" if self.taproot else "nd", "ms")
+        px = self.arg.properties
+        if "z" in px:
             props += "o"
+        if "f" in px:
+            props += "e"
         return props
 
 
@@ -920,7 +955,7 @@ class V(Wrapper):
             raise MiniscriptError("v: X should be B")
 
     def calc_properties(self):
-        return self._keep("", "zons")
+        return self._keep("f", "zonms")
 
 
 class J(Wrapper):
@@ -938,7 +973,10 @@ class J(Wrapper):
             raise MiniscriptError("j: X should be n")
 
     def calc_properties(self):
-        return self._keep("nd", "ous")
+        props = self._keep("nd", "oums")
+        if "f" in self.arg.properties:
+            props += "e"
+        return props
 
 
 class N(Wrapper):
@@ -957,7 +995,7 @@ class N(Wrapper):
             raise MiniscriptError("n: X should be B")
 
     def calc_properties(self):
-        return self._keep("u", "zonds")
+        return self._keep("u", "zondfems")
 
 
 class L(Wrapper):

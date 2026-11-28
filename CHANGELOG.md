@@ -147,6 +147,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wsh()`, `sh(wsh())` and `tr()` accepted miniscript that Bitcoin Core
   rejects as not sane or not satisfiable (BIP 379, #144). These used to load
   and now raise `DescriptorError`:
+  - malleable scripts, such as `and_b(pk(A),s:or_d(ndv:older(1),1))`
   - scripts a witness without a signature satisfies, such as `u:1`,
     `older(10)` or `ripemd160(H)`
   The check is `Miniscript.verify_sane()`. Duplicate keys in `wsh()` are

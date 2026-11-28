@@ -57,6 +57,15 @@ class MiniscriptSanityTest(TestCase):
         self.assert_accepted("pk(%s)" % KEYS[0])
         self.assert_accepted("and_v(v:pk(%s),older(10))" % KEYS[0])
 
+    def test_malleable(self):
+        a, b = KEYS[:2]
+        for ms in [
+            "and_b(pk(%s),s:or_d(ndv:older(1),1))" % a,
+            "and_v(v:pk(%s),or_d(sha256(%s),pk(%s)))" % (a, H32, b),
+        ]:
+            self.assert_rejected(ms)
+        self.assert_accepted("and_v(v:pk(%s),or_d(pk(%s),sha256(%s)))" % (a, b, H32))
+
     def test_valid_vectors_still_parse(self):
         a, b, c = KEYS[:3]
         for d in [
