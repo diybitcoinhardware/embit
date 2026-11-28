@@ -4,10 +4,28 @@ from .base import DescriptorBase
 from .arguments import Key, KeyHash, Number, Raw32, Raw20
 
 
+def _in_all(chars, *props):
+    for p in props:
+        chars = "".join([c for c in chars if c in p])
+    return chars
+
+
+def _in_any(chars, *props):
+    found = "".join(props)
+    return "".join([c for c in chars if c in found])
+
+
+def _inputs(*props):
+    # z or o of parts run one after another
+    n = sum([0 if "z" in p else 1 if "o" in p else 2 for p in props])
+    return "z" if n == 0 else "o" if n == 1 else ""
+
+
 class Miniscript(DescriptorBase):
     def __init__(self, *args, **kwargs):
         self.args = args
         self.taproot = kwargs.get("taproot", False)
+        self._cache = {}
 
     def compile(self):
         return self.inner_compile()
@@ -46,13 +64,30 @@ class Miniscript(DescriptorBase):
         ]
         return type(self)(*args, taproot=self.taproot)
 
-    @property
-    def properties(self):
-        return self.PROPS
+    def _cached(self, name):
+        # once per node, so checks stay linear
+        if name not in self._cache:
+            self._cache[name] = getattr(self.equivalent(), "calc_" + name)()
+        return self._cache[name]
 
     @property
     def type(self):
+        return self._cached("type")
+
+    @property
+    def properties(self):
+        """Core's type properties"""
+        return self._cached("properties")
+
+    def equivalent(self):
+        """What this is shorthand for, or itself"""
+        return self
+
+    def calc_type(self):
         return self.TYPE
+
+    def calc_properties(self):
+        return self.PROPS
 
     @classmethod
     def read_from(cls, s, taproot=False):
@@ -268,8 +303,7 @@ class AndOr(Miniscript):
     NARGS = 3
     ARGCLS = Miniscript
 
-    @property
-    def type(self):
+    def calc_type(self):
         # same as Y/Z
         return self.args[1].type
 
@@ -286,23 +320,15 @@ class AndOr(Miniscript):
         if self.args[1].type not in "BKV":
             raise MiniscriptError("andor: Y and Z should be B K or V")
 
-    @property
-    def properties(self):
-        # props: z=zXzYzZ; o=zXoYoZ or oXzYzZ; u=uYuZ; d=dZ; s=sZ(sX or sY)
-        props = ""
+    def calc_properties(self):
         px, py, pz = [arg.properties for arg in self.args]
-        if "z" in px and "z" in py and "z" in pz:
-            props += "z"
+        props = _in_all("z", px, py, pz) + _in_all("u", py, pz) + _in_all("d", pz)
         if ("z" in px and "o" in py and "o" in pz) or (
             "o" in px and "z" in py and "z" in pz
         ):
             props += "o"
-        if "u" in py and "u" in pz:
-            props += "u"
-        if "d" in pz:
-            props += "d"
-        if "s" in pz and ("s" in px or "s" in py):
-            props += "s"
+        if "s" in px or "s" in py:
+            props += _in_all("s", pz)
         return props
 
     def inner_compile(self):
@@ -339,26 +365,16 @@ class AndV(Miniscript):
         if self.args[1].type not in "BKV":
             raise MiniscriptError("and_v: Y should be B K or V")
 
-    @property
-    def type(self):
+    def calc_type(self):
         # same as Y
         return self.args[1].type
 
-    @property
-    def properties(self):
-        # z=zXzY; o=zXoY or zYoX; n=nX or zXnY; u=uY; s=sX or sY
+    def calc_properties(self):
         px, py = [arg.properties for arg in self.args]
-        props = ""
-        if "z" in px and "z" in py:
-            props += "z"
-        if ("z" in px and "o" in py) or ("z" in py and "o" in px):
-            props += "o"
+        props = _inputs(px, py)
+        props += _in_any("s", px, py) + _in_all("u", py)
         if "n" in px or ("z" in px and "n" in py):
             props += "n"
-        if "u" in py:
-            props += "u"
-        if "s" in px or "s" in py:
-            props += "s"
         return props
 
 
@@ -383,22 +399,12 @@ class AndB(Miniscript):
         if self.args[1].type != "W":
             raise MiniscriptError("and_b: Y should be W")
 
-    @property
-    def properties(self):
-        # z=zXzY; o=zXoY or zYoX; n=nX or zXnY; d=dXdY; u; s=sX or sY
+    def calc_properties(self):
         px, py = [arg.properties for arg in self.args]
-        props = ""
-        if "z" in px and "z" in py:
-            props += "z"
-        if ("z" in px and "o" in py) or ("z" in py and "o" in px):
-            props += "o"
+        props = "u" + _inputs(px, py)
+        props += _in_all("d", px, py) + _in_any("s", px, py)
         if "n" in px or ("z" in px and "n" in py):
             props += "n"
-        if "d" in px and "d" in py:
-            props += "d"
-        props += "u"
-        if "s" in px or "s" in py:
-            props += "s"
         return props
 
 
@@ -422,11 +428,6 @@ class AndN(Miniscript):
     def __len__(self):
         return self.len_args() + 4
 
-    @property
-    def type(self):
-        # same as Y/Z
-        return self.args[1].type
-
     def verify(self):
         # requires: X is Bdu; Y and Z are both B, K, or V
         super().verify()
@@ -438,25 +439,9 @@ class AndN(Miniscript):
         if self.args[1].type != "B":
             raise MiniscriptError("and_n: Y should be B")
 
-    @property
-    def properties(self):
-        # props: z=zXzYzZ; o=zXoYoZ or oXzYzZ; u=uYuZ; d=dZ; s=sZ(sX or sY)
-        props = ""
-        px, py = [arg.properties for arg in self.args]
-        pz = "zuds"
-        if "z" in px and "z" in py and "z" in pz:
-            props += "z"
-        if ("z" in px and "o" in py and "o" in pz) or (
-            "o" in px and "z" in py and "z" in pz
-        ):
-            props += "o"
-        if "u" in py and "u" in pz:
-            props += "u"
-        if "d" in pz:
-            props += "d"
-        if "s" in pz and ("s" in px or "s" in py):
-            props += "s"
-        return props
+    def equivalent(self):
+        zero = JustZero(taproot=self.taproot)
+        return AndOr(self.args[0], self.args[1], zero, taproot=self.taproot)
 
 
 class OrB(Miniscript):
@@ -484,19 +469,9 @@ class OrB(Miniscript):
         if "d" not in self.args[1].properties:
             raise MiniscriptError("or_b: Z should be d")
 
-    @property
-    def properties(self):
-        # z=zXzZ; o=zXoZ or zZoX; d; u; s=sXsZ
-        props = ""
+    def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        if "z" in px and "z" in pz:
-            props += "z"
-        if ("z" in px and "o" in pz) or ("z" in pz and "o" in px):
-            props += "o"
-        props += "du"
-        if "s" in px and "s" in pz:
-            props += "s"
-        return props
+        return "du" + _inputs(px, pz) + _in_all("s", px, pz)
 
 
 class OrC(Miniscript):
@@ -523,17 +498,11 @@ class OrC(Miniscript):
         if "d" not in px or "u" not in px:
             raise MiniscriptError("or_c: X should be du")
 
-    @property
-    def properties(self):
-        # z=zXzZ; o=oXzZ; s=sXsZ
-        props = ""
+    def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        if "z" in px and "z" in pz:
-            props += "z"
+        props = _in_all("zs", px, pz)
         if "o" in px and "z" in pz:
             props += "o"
-        if "s" in px and "s" in pz:
-            props += "s"
         return props
 
 
@@ -561,21 +530,11 @@ class OrD(Miniscript):
         if "d" not in px or "u" not in px:
             raise MiniscriptError("or_d: X should be du")
 
-    @property
-    def properties(self):
-        # z=zXzZ; o=oXzZ; d=dZ; u=uZ; s=sXsZ
-        props = ""
+    def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
-        if "z" in px and "z" in pz:
-            props += "z"
+        props = _in_all("zs", px, pz) + _in_all("ud", pz)
         if "o" in px and "z" in pz:
             props += "o"
-        if "d" in pz:
-            props += "d"
-        if "u" in pz:
-            props += "u"
-        if "s" in px and "s" in pz:
-            props += "s"
         return props
 
 
@@ -605,23 +564,14 @@ class OrI(Miniscript):
         if self.args[0].type not in "BKV":
             raise MiniscriptError("or_i: X and Z should be B K or V")
 
-    @property
-    def type(self):
+    def calc_type(self):
         return self.args[0].type
 
-    @property
-    def properties(self):
-        # o=zXzZ; u=uXuZ; d=dX or dZ; s=sXsZ
-        props = ""
+    def calc_properties(self):
         px, pz = [arg.properties for arg in self.args]
+        props = _in_all("us", px, pz) + _in_any("d", px, pz)
         if "z" in px and "z" in pz:
             props += "o"
-        if "u" in px and "u" in pz:
-            props += "u"
-        if "d" in px or "d" in pz:
-            props += "d"
-        if "s" in px and "s" in pz:
-            props += "s"
         return props
 
 
@@ -663,19 +613,12 @@ class Thresh(Miniscript):
             if "d" not in p or "u" not in p:
                 raise MiniscriptError("thresh: X%d should be du" % (i + 1))
 
-    @property
-    def properties(self):
-        # z=all are z; o=all are z except one is o; d; u; s=at least n-k+1 are s
-        props = ""
+    def calc_properties(self):
+        k = self.args[0].num
         parr = [arg.properties for arg in self.args[1:]]
-        zarr = ["z" for p in parr if "z" in p]
-        if len(zarr) == len(parr):
-            props += "z"
-        noz = [p for p in parr if "z" not in p]
-        if len(noz) == 1 and "o" in noz[0]:
-            props += "o"
-        props += "du"
-        if len([p for p in parr if "s" in p]) >= len(parr) - self.args[0].num + 1:
+        unsigned = len([p for p in parr if "s" not in p])
+        props = "du" + _inputs(*parr)
+        if unsigned < k:
             props += "s"
         return props
 
@@ -765,7 +708,6 @@ class Pk(OneArg):
     NAME = "pk"
     ARGCLS = Key
     TYPE = "B"
-    PROPS = "ondus"
 
     def inner_compile(self):
         return self.carg + b"\xac"
@@ -773,19 +715,24 @@ class Pk(OneArg):
     def __len__(self):
         return self.len_args() + 1
 
+    def equivalent(self):
+        return C(PkK(self.arg, taproot=self.taproot), taproot=self.taproot)
+
 
 class Pkh(OneArg):
     # DUP HASH160 <HASH160(key)> EQUALVERIFY CHECKSIG
     NAME = "pkh"
     ARGCLS = KeyHash
     TYPE = "B"
-    PROPS = "ndus"
 
     def inner_compile(self):
         return b"\x76\xa9" + self.carg + b"\x88\xac"
 
     def __len__(self):
         return self.len_args() + 4
+
+    def equivalent(self):
+        return C(PkH(self.arg, taproot=self.taproot), taproot=self.taproot)
 
     # TODO: 0, 1 - they are without brackets, so it should be different...
 
@@ -832,6 +779,9 @@ class Wrapper(OneArg):
         # we are the last wrapper
         return self.op + ":" + str(self.arg)
 
+    def _keep(self, props, keep):
+        return props + _in_all(keep, self.arg.properties)
+
 
 class A(Wrapper):
     # TOALTSTACK [X] FROMALTSTACK
@@ -848,17 +798,8 @@ class A(Wrapper):
         if self.arg.type != "B":
             raise MiniscriptError("a: X should be B")
 
-    @property
-    def properties(self):
-        props = ""
-        px = self.arg.properties
-        if "d" in px:
-            props += "d"
-        if "u" in px:
-            props += "u"
-        if "s" in px:
-            props += "s"
-        return props
+    def calc_properties(self):
+        return self._keep("", "uds")
 
 
 class S(Wrapper):
@@ -878,17 +819,8 @@ class S(Wrapper):
         if "o" not in self.arg.properties:
             raise MiniscriptError("s: X should be o")
 
-    @property
-    def properties(self):
-        props = ""
-        px = self.arg.properties
-        if "d" in px:
-            props += "d"
-        if "u" in px:
-            props += "u"
-        if "s" in px:
-            props += "s"
-        return props
+    def calc_properties(self):
+        return self._keep("", "uds")
 
 
 class C(Wrapper):
@@ -906,15 +838,8 @@ class C(Wrapper):
         if self.arg.type != "K":
             raise MiniscriptError("c: X should be K")
 
-    @property
-    def properties(self):
-        props = ""
-        px = self.arg.properties
-        for p in ["o", "n", "d"]:
-            if p in px:
-                props += p
-        props += "us"
-        return props
+    def calc_properties(self):
+        return self._keep("us", "ond")
 
 
 class T(Wrapper):
@@ -932,23 +857,8 @@ class T(Wrapper):
         if self.arg.type != "V":
             raise MiniscriptError("t: X must be of type V")
 
-    @property
-    def properties(self):
-        # z=zXzY; o=zXoY or zYoX; n=nX or zXnY; u=uY
-        px = self.arg.properties
-        py = "zu"
-        props = ""
-        if "z" in px and "z" in py:
-            props += "z"
-        if ("z" in px and "o" in py) or ("z" in py and "o" in px):
-            props += "o"
-        if "n" in px or ("z" in px and "n" in py):
-            props += "n"
-        if "u" in py:
-            props += "u"
-        if "s" in px:
-            props += "s"
-        return props
+    def equivalent(self):
+        return AndV(self.arg, JustOne(taproot=self.taproot), taproot=self.taproot)
 
 
 class D(Wrapper):
@@ -968,18 +878,12 @@ class D(Wrapper):
         if "z" not in self.arg.properties:
             raise MiniscriptError("d: X should be z")
 
-    @property
-    def properties(self):
+    def calc_properties(self):
+        # u only in tapscript, where MINIMALIF is consensus
         # https://github.com/bitcoin/bitcoin/pull/24906
-        if self.taproot:
-            props = "ndu"
-        else:
-            props = "nd"
-        px = self.arg.properties
-        if "z" in px:
+        props = self._keep("ndu" if self.taproot else "nd", "s")
+        if "z" in self.arg.properties:
             props += "o"
-        if "s" in px:
-            props += "s"
         return props
 
 
@@ -999,14 +903,8 @@ class V(Wrapper):
         if self.arg.type != "B":
             raise MiniscriptError("v: X should be B")
 
-    @property
-    def properties(self):
-        props = ""
-        px = self.arg.properties
-        for p in ["z", "o", "n", "s"]:
-            if p in px:
-                props += p
-        return props
+    def calc_properties(self):
+        return self._keep("", "zons")
 
 
 class J(Wrapper):
@@ -1023,14 +921,8 @@ class J(Wrapper):
         if "n" not in self.arg.properties:
             raise MiniscriptError("j: X should be n")
 
-    @property
-    def properties(self):
-        props = "nd"
-        px = self.arg.properties
-        for p in ["o", "u", "s"]:
-            if p in px:
-                props += p
-        return props
+    def calc_properties(self):
+        return self._keep("nd", "ous")
 
 
 class N(Wrapper):
@@ -1048,14 +940,8 @@ class N(Wrapper):
         if self.arg.type != "B":
             raise MiniscriptError("n: X should be B")
 
-    @property
-    def properties(self):
-        props = "u"
-        px = self.arg.properties
-        for p in ["z", "o", "n", "d", "s"]:
-            if p in px:
-                props += p
-        return props
+    def calc_properties(self):
+        return self._keep("u", "zonds")
 
 
 class L(Wrapper):
@@ -1074,18 +960,8 @@ class L(Wrapper):
         if self.arg.type != "B":
             raise MiniscriptError("or_i: X and Z should be the same type")
 
-    @property
-    def properties(self):
-        # o=zXzZ; u=uXuZ; d=dX or dZ; s=sXsZ
-        props = "d"
-        pz = self.arg.properties
-        if "z" in pz:
-            props += "o"
-        if "u" in pz:
-            props += "u"
-        if "s" in pz:
-            props += "s"
-        return props
+    def equivalent(self):
+        return OrI(JustZero(taproot=self.taproot), self.arg, taproot=self.taproot)
 
 
 class U(L):
@@ -1095,6 +971,9 @@ class U(L):
 
     def __len__(self):
         return len(self.arg) + 4
+
+    def equivalent(self):
+        return OrI(self.arg, JustZero(taproot=self.taproot), taproot=self.taproot)
 
 
 WRAPPERS = [A, S, C, T, D, V, J, N, L, U]

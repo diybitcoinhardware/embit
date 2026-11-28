@@ -1,5 +1,6 @@
 """Miniscript sanity (BIP 379), verdicts checked against Core's getdescriptorinfo"""
 
+import time
 from binascii import hexlify
 from unittest import TestCase
 from embit.ec import PrivateKey
@@ -11,6 +12,7 @@ from embit.descriptor.miniscript import (
     Miniscript,
     Multi,
     MultiA,
+    OrD,
     Pk,
     V,
 )
@@ -26,6 +28,26 @@ KEYS = [key(i) for i in range(121)]
 
 
 class MiniscriptSanityTest(TestCase):
+    def test_deep_nesting_is_linear(self):
+
+        class CountedPk(Pk):
+            calls = 0
+
+            def equivalent(self):
+                CountedPk.calls += 1
+                return Pk.equivalent(self)
+
+        tp = {"taproot": True}
+        k = Key.from_string(KEYS[0], taproot=True)
+        tree = CountedPk(k, **tp)
+        for _ in range(50):
+            tree = OrD(tree, Pk(k, **tp), **tp)
+        t = time.time()
+        tree.verify()
+        tree.properties
+        self.assertEqual(CountedPk.calls, 2)
+        self.assertTrue(time.time() - t < 1)
+
     def test_context_mismatch(self):
         a, b, c = KEYS[:3]
         ms = "and_v(v:pk(%s),multi_a(1,%s,%s))" % (a, b, c)
