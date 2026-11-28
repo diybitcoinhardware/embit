@@ -361,8 +361,8 @@ class PSBTView:
 
     @classmethod
     def view(cls, stream, offset=None, compress=CompressMode.KEEP_ALL):
-        if offset is None and hasattr(stream, "tell"):
-            offset = stream.tell()
+        if offset is None:
+            offset = stream.seek(0, 1)
         offset = offset or 0
         # current offset
         cur = offset
@@ -663,27 +663,25 @@ class PSBTView:
         if self._utxo_cache is None:
             values = []
             scripts = []
-            # walk the input scopes sequentially when the stream can tell()
-            # where a parsed scope ended; otherwise seek to each one
-            sequential = hasattr(self.stream, "tell")
-            off = self.seek_to_scope(0) if sequential else None
+            # walk the input scopes in one pass, seek(0, 1) gives the
+            # position where a parsed scope ended
+            off = self.seek_to_scope(0)
             for i in range(self.num_inputs):
-                if sequential:
-                    # tx.vin(i) moves the cursor, so restore it before parsing
-                    vin = self.tx.vin(i) if self.tx else None
-                    self.stream.seek(off)
-                    # parse with the view's mode: it decides whether utxo is
-                    # the witness utxo or the non-witness output, and the
-                    # amounts signed must be the ones input(i) shows
-                    inp = self.PSBTIN_CLS.read_from(
-                        self.stream,
-                        vin=vin,
-                        compress=self.compress,
-                        version=self.version,
-                    )
-                    off = self.stream.seek(0, 1)
-                else:
-                    inp = self.input(i)
+                # tx.vin(i) moves the cursor, so restore it before parsing
+                vin = self.tx.vin(i) if self.tx else None
+                self.stream.seek(off)
+                # parse with the view's mode: it decides whether utxo is
+                # the witness utxo or the non-witness output, and the
+                # amounts signed must be the ones input(i) shows
+                inp = self.PSBTIN_CLS.read_from(
+                    self.stream,
+                    vin=vin,
+                    compress=self.compress,
+                    version=self.version,
+                )
+                if self.version == 2:
+                    self.PSBT_CLS._validate_v2_input(inp, i)
+                off = self.stream.seek(0, 1)
                 if inp.utxo is None:
                     raise PSBTError("Missing previous utxo on input %d" % i)
                 values.append(inp.utxo.value)
