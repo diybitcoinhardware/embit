@@ -473,6 +473,14 @@ class DescriptorTest(TestCase):
             ),
             # Taproot with an internal key and a taptree leaf.
             ("taproot", "tr(%s,pk(%s))" % (keys[0], keys[1])),
+            (
+                "taptree_multi_a",
+                "tr(%s,{pk(%s),{pk(%s),multi_a(2,%s,%s)}})" % tuple(keys),
+            ),
+            (
+                "taptree_sortedmulti_a",
+                "tr(%s,{pk(%s),{pk(%s),sortedmulti_a(2,%s,%s)}})" % tuple(keys),
+            ),
         ]
         for name, dstr in descriptors:
             desc = Descriptor.from_string(dstr)
