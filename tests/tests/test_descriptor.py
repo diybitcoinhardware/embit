@@ -1,8 +1,9 @@
 from unittest import TestCase
-from binascii import hexlify
+from binascii import hexlify, unhexlify
 from embit.descriptor import Descriptor, Key
 from embit.descriptor.arguments import KeyHash, Number
 from embit.descriptor.miniscript import Miniscript, OPERATORS, WRAPPERS
+from embit.descriptor.taptree import TapTree, TapLeaf
 from embit.descriptor.errors import MiniscriptError
 from embit.descriptor.checksum import add_checksum, DescriptorError
 from embit.networks import NETWORKS
@@ -287,6 +288,66 @@ class DescriptorTest(TestCase):
         # but are fine for legacy scripts
         for d in ["pkh(%s)", "sh(pk(%s))"]:
             Descriptor.from_string(d % U)
+
+    def test_tr_uncompressed_key(self):
+        U = (
+            "04c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee51ae"
+            "168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a"
+        )
+        UWIF = "5HpjE2Hs7vjU4SN3YyPQCdhzCu92WoEeuE6PWNuiPyTu3ESGnzn"
+        C = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        X = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        # BIP 386: uncompressed keys are not allowed in tr()
+        for d in [
+            "tr(%s)" % U,
+            "tr(%s)" % UWIF,
+            "tr(%s,pk(%s))" % (C, U),
+            "tr(%s,multi_a(1,%s))" % (C, U),
+            "tr(%s,{pk(%s),pk(%s)})" % (C, C, U),
+            "tr(%s,{pk(%s),{pk(%s),multi_a(1,%s)}})" % (C, C, C, U),
+        ]:
+            self.assertRaises(DescriptorError, Descriptor.from_string, d)
+
+        # direct construction with uncompressed key must also fail
+        ukey = Key(ec.PublicKey.parse(unhexlify(U)))
+        self.assertRaises(DescriptorError, Descriptor, key=ukey, taproot=True)
+
+        # compressed and x-only keys are valid
+        for d in [
+            "tr(%s)" % C,
+            "tr(%s)" % X,
+            "tr(%s,pk(%s))" % (C, C),
+            "tr(%s,multi_a(1,%s))" % (C, C),
+            "tr(%s,{pk(%s),pk(%s)})" % (C, C, X),
+        ]:
+            Descriptor.from_string(d)
+
+    def test_taproot_remains_false_for_uncompressed_key_misused_in_tr_descriptor(self):
+        U = (
+            "04c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee51ae"
+            "168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a"
+        )
+        ukey = Key(ec.PublicKey.parse(unhexlify(U)))
+        self.assertRaises(DescriptorError, Descriptor, key=ukey, taproot=True)
+        self.assertFalse(ukey.taproot)
+        # same for an uncompressed key in a taptree leaf
+        leaf = Miniscript.from_string("pk(%s)" % U)
+        self.assertRaises(DescriptorError, TapTree, TapLeaf(leaf))
+        self.assertFalse(leaf.keys[0].taproot)
+
+    def test_taproot_remains_false_for_keys_processed_before_tr_descriptor_exception(self):
+        C = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        U = (
+            "04c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee51ae"
+            "168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a"
+        )
+        leaf = Miniscript.from_string("and_v(v:pk(%s),pk(%s))" % (C, U))
+        self.assertRaises(DescriptorError, TapTree, TapLeaf(leaf))
+        self.assertFalse(leaf.keys[0].taproot)
+        multi = Miniscript.from_string("multi(1,%s,%s)" % (C, U))
+        multi.keys[0].taproot = True
+        self.assertRaises(DescriptorError, Descriptor, miniscript=multi)
+        self.assertTrue(multi.keys[0].taproot)
 
     def test_keys(self):
         keys = [

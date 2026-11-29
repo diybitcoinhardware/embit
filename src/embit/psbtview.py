@@ -1001,6 +1001,11 @@ class PSBTView:
         if inp.utxo is None:
             raise PSBTError("Missing previous utxo on input %d" % i)
 
+        # redeem_script and witness_script are what a legacy or segwit v0
+        # signature is made over, so the spent output must commit to them.
+        # A taproot output commits to neither and is refused with one.
+        inp.verify_scripts()
+
         if inp.is_taproot:
             values, scripts = self._utxo_values_and_scripts()
             return self.sighash_taproot(
@@ -1156,13 +1161,15 @@ class PSBTView:
         # get all possible derivations with matching fingerprint
         bip32_derivations = OrderedDict()
         if fingerprint:
-            # if taproot derivations are present add them
-            for pub in inp.taproot_bip32_derivations:
-                _leafs, derivation = inp.taproot_bip32_derivations[pub]
-                if derivation.fingerprint == fingerprint:
-                    # Add only if not already present
-                    if (pub, derivation) not in bip32_derivations:
-                        bip32_derivations[(pub, derivation)] = True
+            # taproot key origins only say something about a taproot input,
+            # a caller checking the paths of any other input never sees them
+            if inp.is_taproot:
+                for pub in inp.taproot_bip32_derivations:
+                    _leafs, derivation = inp.taproot_bip32_derivations[pub]
+                    if derivation.fingerprint == fingerprint:
+                        # Add only if not already present
+                        if (pub, derivation) not in bip32_derivations:
+                            bip32_derivations[(pub, derivation)] = True
 
             # segwit and legacy derivations
             for pub in inp.bip32_derivations:
@@ -1257,6 +1264,8 @@ class PSBTView:
 
         The sig_stream holds the signatures made here, not the ones the inputs
         already have: write_to() keeps those when it merges the stream.
+        If an input makes this raise, the signatures of the inputs before it
+        are already in the sig_stream, which then has to be discarded.
 
         The sig_stream only carries per-input fields. For PSBTv2 the signer
         also has to update PSBT_GLOBAL_TX_MODIFIABLE (BIP-370); that update is
