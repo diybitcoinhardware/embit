@@ -26,8 +26,9 @@ To install in development mode (editable) clone and run `pip3 install -e .` from
 
 PyPI artifacts are pure Python and do not bundle prebuilt `libsecp256k1` binaries.
 On CPython, `libsecp256k1` is a hard runtime requirement -- there is no pure-Python
-fallback. If the library is missing, `import embit` fails fast with
-`embit.util.secp256k1.Libsecp256k1NotAvailable` (a subclass of `ImportError`)
+fallback. If the library is missing, importing `embit.util.secp256k1` (or any module
+that depends on it, such as `embit.ec`, `embit.bip32`, or `embit.psbt`) fails fast
+with `embit.util.secp256k1.Libsecp256k1NotAvailable` (a subclass of `ImportError`)
 whose message describes how to build the library. This is a build/setup
 error, not a runtime condition to be detected later.
 

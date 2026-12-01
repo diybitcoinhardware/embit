@@ -4,9 +4,11 @@
 CPython, `libsecp256k1` is required at runtime; build and install it locally
 for your target platform. There is no pure-Python fallback.
 
-If `libsecp256k1` is missing, `import embit` fails fast with
-`embit.util.secp256k1.Libsecp256k1NotAvailable` (a subclass of
-`ImportError`) whose message points back to this directory. This is a
+If `libsecp256k1` is missing, importing `embit.util.secp256k1` (or any module
+that depends on it, such as `embit.ec`) fails fast with
+`embit.util.secp256k1.Libsecp256k1NotAvailable` (a subclass of `ImportError`)
+whose message describes how to build or install the library (pointing to
+`docker/README.md` and `secp256k1/secp256k1-zkp/.libs/`). This is a
 build/setup error -- a deployment without `libsecp256k1` is broken and
 should never reach an end user.
 
@@ -24,8 +26,8 @@ should never reach an end user.
 
 We use the **libsecp256k1** fork --
 [**secp256k1-zkp**](https://github.com/ElementsProject/secp256k1-zkp) -- because
-Liquid support needs its extra crypto modules (ECDH, generator, pedersen,
-rangeproof, surjectionproof, musig, schnorrsig).
+Liquid support needs its extra crypto modules (generator, pedersen,
+rangeproof, surjectionproof).
 
 Start by cloning `embit` with `--recursive`:
 
@@ -53,6 +55,24 @@ make
 ```
 
 Output lands at `secp256k1/build/libsecp256k1_<platform>_<arch>.{so,dylib}`.
+
+A library built from an older submodule commit is refused at import time, so
+rebuild after every submodule bump.
+
+### Build configuration
+
+The Makefile enables only the modules `embit` binds (ECDH, recovery,
+extrakeys, schnorrsig, generator, rangeproof, surjectionproof) and uses the
+smallest precomputed tables libsecp256k1 offers, so that flash-limited devices
+can share the configuration. To change it, run `make clean`, then pass
+variables to `make`:
+
+| Variable                    | Default  | Effect                                                                  |
+| --------------------------- | -------- | ----------------------------------------------------------------------- |
+| `ECMULT_WINDOW_SIZE`        | `4`      | Verification table. Larger is faster and bigger: `15` adds about 1 MB.  |
+| `COMB_BLOCKS`, `COMB_TEETH` | `2`, `5` | Signing table of 2 KiB. `11`, `6` gives 22 KiB and `43`, `6` gives 86 KiB. |
+| `OPT`                       | `-O2`    | `-Os` gives about half the code size, at some cost in speed.            |
+| `EXTRA_CFLAGS`              | empty    | Extra target flags, such as `-march=...`.                               |
 
 ### Clean
 
@@ -99,24 +119,14 @@ loader resolves it. Either approach works.
 ### ⚠️ macOS / Homebrew compatibility
 
 If you have Homebrew's `libsecp256k1` installed (`brew install secp256k1`),
-you **must** do the `.libs/` copy step above. Homebrew ships upstream
-`bitcoin-core/secp256k1`, not the `secp256k1-zkp` fork that `embit` requires:
-
-- Upstream is missing some legacy symbol aliases that `embit`'s ctypes
-  wrapper binds (e.g. `secp256k1_ec_privkey_negate`, which was renamed to
-  `secp256k1_ec_seckey_negate`).
-- Upstream is missing all of the ZKP/Liquid extras (ECDH, generator,
-  pedersen, rangeproof, surjectionproof, musig).
-
-If the loader picks up Homebrew's version before your zkp build, `embit`
-will fail to initialize with messages like:
-
-```
-dlsym(...): symbol not found  ->  secp256k1_ec_privkey_negate
-```
+do the `.libs/` copy step above. Homebrew ships upstream
+`bitcoin-core/secp256k1`, which `embit` can load, but which has none of the
+ZKP/Liquid modules (generator, pedersen, rangeproof, surjectionproof). If the
+loader finds only Homebrew's version, everything Liquid is missing and the
+Liquid tests are skipped.
 
 Staging your build at `secp256k1/secp256k1-zkp/.libs/libsecp256k1.dylib`
-puts it ahead of the system loader and avoids the conflict.
+puts it ahead of the system loader and avoids that.
 
 ## Cross-compilation
 
@@ -147,3 +157,7 @@ For those targets, `libsecp256k1` is compiled as part of the firmware
 project's own build, using whatever toolchain and configuration that project
 pins. The resulting binding ships inside the firmware -- not through any
 path documented here.
+
+The defines in the Makefile are meant to be shared with those builds. With
+them and `-Os`, the library takes about 68 KB of flash on a K210, tables
+included; libsecp256k1's default tables alone would take over 1 MB.

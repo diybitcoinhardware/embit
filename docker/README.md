@@ -37,8 +37,10 @@ From the **embit repo root**:
 docker build -t embit-libsecp docker/
 
 # Pick a target. Output lands in secp256k1/build/.
+# Pre-create .ccache so Docker doesn't create it owned by root on Linux.
 # --user keeps files written into the bind-mounted workspace owned by your
 # shell user (essential on Linux hosts; harmless on macOS).
+mkdir -p .ccache
 docker run --rm \
     --user "$(id -u):$(id -g)" \
     -v "$PWD":/embit \
@@ -69,13 +71,13 @@ the loader finds it). CI exercises the macOS path on a `macos-latest` runner.
 
 ## What happens if `libsecp256k1` isn't found
 
-`import embit` fails fast with
-`embit.util.secp256k1.Libsecp256k1NotAvailable` (a subclass of
-`ImportError`) and a message describing the search paths that were tried
-and pointing at this directory for build instructions. It's a build/setup
-error -- fix it by producing a `libsecp256k1` binary with this container
-(or building natively per [`../secp256k1/README.md`](../secp256k1/README.md))
-and staging it where the loader will find it.
+Importing `embit.util.secp256k1` (or any module that depends on it, such as
+`embit.ec`) fails fast with `embit.util.secp256k1.Libsecp256k1NotAvailable`
+(a subclass of `ImportError`) and a message describing how to build or install
+the library and pointing at this directory. It's a build/setup error -- fix it
+by producing a `libsecp256k1` binary with this container (or building natively
+per [`../secp256k1/README.md`](../secp256k1/README.md)) and staging it where
+the loader will find it.
 
 ## ccache (optional, local-dev only)
 
@@ -88,6 +90,7 @@ benefit; mount a host directory at `/ccache` to persist the cache between
 container runs:
 
 ```sh
+mkdir -p .ccache
 docker run --rm \
     --user "$(id -u):$(id -g)" \
     -v "$PWD":/embit \
@@ -166,7 +169,8 @@ To verify your own build matches CI:
 # produced binary's architecture is fully decoupled from the host. No
 # --platform flags needed. --user keeps files written into the
 # bind-mounted workspace owned by your shell user. `all` is a pseudo-target
-# that builds every supported arch in sequence.
+# that builds every supported arch in sequence into secp256k1/build/ without
+# overwriting secp256k1/secp256k1-zkp/.libs/.
 docker build -t embit-libsecp docker/
 docker run --rm --user "$(id -u):$(id -g)" \
     -v "$PWD":/embit embit-libsecp all
@@ -196,7 +200,7 @@ Also bump the base image digest at the same time if you want Debian's
 filesystem updates too:
 
 ```sh
-docker pull debian:bookworm-slim
+docker pull --platform=linux/amd64 debian:bookworm-slim
 docker inspect --format='{{index .RepoDigests 0}}' debian:bookworm-slim
 ```
 
