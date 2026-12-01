@@ -4,7 +4,7 @@
 #
 # Source is fixed to secp256k1-zkp (the Blockstream fork) because Liquid
 # support requires its extra crypto modules (ECDH, generator, pedersen,
-# rangeproof, surjectionproof, musig, schnorrsig). This can be swapped to
+# rangeproof, surjectionproof, schnorrsig). This can be swapped to
 # upstream bitcoin-core/secp256k1 in the future, once Liquid lives in a
 # separate external module that owns its own zkp build.
 #
@@ -94,7 +94,7 @@ case "${TARGET}" in
             PLATFORM=linux
             ARCH=armv6l
             "TOOLCHAIN_PREFIX=arm-linux-gnueabihf-"
-            "CFLAGS=-fPIC -O2 -Werror -Wno-unused-function -march=armv6 -mfpu=vfp -mfloat-abi=hard -marm -I${SECP_DIR}/secp256k1-zkp -I${SECP_DIR}/secp256k1-zkp/src -I${SECP_DIR}/config -DHAVE_CONFIG_H"
+            "EXTRA_CFLAGS=-march=armv6 -mfpu=vfp -mfloat-abi=hard -marm"
         )
         BUILT_NAME=libsecp256k1_linux_armv6l.so
         ;;
@@ -103,7 +103,7 @@ case "${TARGET}" in
             PLATFORM=linux
             ARCH=armv7l
             "TOOLCHAIN_PREFIX=arm-linux-gnueabihf-"
-            "CFLAGS=-fPIC -O2 -Werror -Wno-unused-function -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard -I${SECP_DIR}/secp256k1-zkp -I${SECP_DIR}/secp256k1-zkp/src -I${SECP_DIR}/config -DHAVE_CONFIG_H"
+            "EXTRA_CFLAGS=-march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard"
         )
         BUILT_NAME=libsecp256k1_linux_armv7l.so
         ;;

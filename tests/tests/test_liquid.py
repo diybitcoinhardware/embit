@@ -15,13 +15,11 @@ from embit.bip32 import HDKey
 from embit.ec import PrivateKey
 from embit.hashes import tagged_hash
 
-# Liquid needs zkp-only extras (rangeproof, pedersen, generator, surjectionproof,
-# plus the tweak_mul operations upstream secp256k1 deprecated). If a future
-# build of embit targets upstream secp256k1, with Liquid moving to a separate
-# package, these checks let the test suite skip cleanly instead of erroring out.
+# Liquid needs zkp-only extras (rangeproof, pedersen, generator,
+# surjectionproof). If a future build of embit targets upstream secp256k1,
+# with Liquid moving to a separate package, these checks let the test suite
+# skip cleanly instead of erroring out.
 _LIQUID_REQUIRED_FUNCS = [
-    "ec_pubkey_tweak_mul",
-    "ec_privkey_tweak_mul",
     "generator_generate_blinded",
     "pedersen_commit",
     "rangeproof_rewind",
