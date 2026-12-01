@@ -317,4 +317,4 @@ class KeyInScriptTest(TestCase):
                 view = PSBTView.view(BytesIO(raw))
                 self.assertEqual(view.sign_with(self.ROOT, sigs), 1, label)
                 self.assertIn(pub.sec(), sigs.getvalue(), label)
-                self.assertNotIn(other.sec(), sigs.getvalue(), label)
+                self.assertFalse(other.sec() in sigs.getvalue(), label)
