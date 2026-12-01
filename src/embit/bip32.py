@@ -49,7 +49,9 @@ class HDKey(EmbitKey):
 
     @classmethod
     def from_seed(cls, seed: bytes, version=NETWORKS["main"]["xprv"]):
-        """Creates a root private key from 64-byte seed"""
+        """Creates a root private key from a 16- to 64-byte BIP32 seed."""
+        if not 16 <= len(seed) <= 64:
+            raise HDError("Seed must be between 16 and 64 bytes")
         raw = hmac.new(b"Bitcoin seed", seed, digestmod="sha512").digest()
         private_key = ec.PrivateKey(raw[:32])
         chain_code = raw[32:]
@@ -283,10 +285,17 @@ def detect_version(path, default="xprv", network=None) -> bytes:
 
 
 def _parse_der_item(e: str) -> int:
-    if e[-1] in {"h", "H", "'"}:
-        return int(e[:-1]) + HARDENED_INDEX
-    else:
-        return int(e)
+    if not e:
+        raise ValueError("Empty derivation index")
+    hardened = e[-1] in {"h", "H", "'"}
+    digits = e[:-1] if hardened else e
+    if not digits or any(c not in "0123456789" for c in digits):
+        raise ValueError("Invalid derivation index")
+    index = int(digits)
+    limit = HARDENED_INDEX if hardened else 2 * HARDENED_INDEX
+    if index >= limit:
+        raise ValueError("Derivation index out of range")
+    return index + HARDENED_INDEX if hardened else index
 
 
 def parse_path(path: str) -> list:

@@ -2,6 +2,7 @@ from io import BytesIO
 from .. import script
 from ..networks import NETWORKS
 from .errors import DescriptorError
+from .checksum import checksum
 from .base import DescriptorBase
 from .miniscript import Miniscript, Multi, Sortedmulti
 from .arguments import Key
@@ -43,8 +44,18 @@ class Descriptor(DescriptorBase):
         self.wpkh = wpkh
         self.taproot = taproot
         self.taptree = taptree or TapTree()
+        # BIP 382 and BIP 386: segwit v0 and tr() only accept compressed
+        # (or, in tr(), x-only) public keys
+        keys = self.keys
+        if taproot or (wsh if miniscript is not None else wpkh):
+            context = "tr()" if taproot else "segwit v0"
+            for k in keys:
+                if not getattr(k.key, "compressed", True):
+                    raise DescriptorError(
+                        "Uncompressed keys are not allowed in " + context
+                    )
         # make sure all keys are either taproot or not
-        for k in self.keys:
+        for k in keys:
             k.taproot = taproot
 
     @property
@@ -285,11 +296,14 @@ class Descriptor(DescriptorBase):
 
     @classmethod
     def from_string(cls, desc):
+        """Parse a descriptor and validate its checksum when one is supplied."""
         s = BytesIO(desc.encode())
         res = cls.read_from(s)
         left = s.read()
         if len(left) > 0 and not left.startswith(b"#"):
             raise DescriptorError("Unexpected characters after descriptor: %r" % left)
+        if left and left != b"#" + checksum(desc.split("#", 1)[0]).encode():
+            raise DescriptorError("Invalid descriptor checksum")
         return res
 
     @classmethod

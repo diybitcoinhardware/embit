@@ -1,4 +1,4 @@
-from .errors import MiniscriptError
+from .errors import DescriptorError, MiniscriptError
 from .base import DescriptorBase
 from .miniscript import Miniscript
 from ..hashes import tagged_hash
@@ -7,6 +7,11 @@ from ..script import Script
 
 class TapLeaf(DescriptorBase):
     def __init__(self, miniscript=None, version=0xC0):
+        if miniscript is not None:
+            # will raise if can't verify
+            miniscript.verify()
+            if miniscript.type != "B":
+                raise DescriptorError("Top level miniscript should be 'B'")
         self.miniscript = miniscript
         self.version = version
 
@@ -74,8 +79,13 @@ class TapTree(DescriptorBase):
     def __init__(self, tree=None):
         """tree can be None, TapLeaf or a tuple (taptree, taptree)"""
         self.tree = tree
+        keys = self.keys
+        # check before flipping, so a refused tree leaves caller keys unchanged
+        for k in keys:
+            if not getattr(k.key, "compressed", True):
+                raise DescriptorError("Uncompressed keys are not allowed in tr()")
         # make sure all keys are taproot
-        for k in self.keys:
+        for k in keys:
             k.taproot = True
 
     def __bool__(self):

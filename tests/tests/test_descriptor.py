@@ -1,8 +1,9 @@
 from unittest import TestCase
-from binascii import hexlify
+from binascii import hexlify, unhexlify
 from embit.descriptor import Descriptor, Key
 from embit.descriptor.arguments import KeyHash, Number
-from embit.descriptor.miniscript import OPERATORS, WRAPPERS
+from embit.descriptor.miniscript import Miniscript, OPERATORS, WRAPPERS
+from embit.descriptor.taptree import TapTree, TapLeaf
 from embit.descriptor.errors import MiniscriptError
 from embit.descriptor.checksum import add_checksum, DescriptorError
 from embit.networks import NETWORKS
@@ -10,6 +11,32 @@ from embit import ec
 
 
 class DescriptorTest(TestCase):
+    def test_descriptor_checksum_validation(self):
+        body = (
+            "wpkh([de41e56d/84'/1'/0']"
+            "tpubDCdxmvzJ5QBjTN8oCjjyT2V58AyZvA1fkmCeZRC75QMoaHcVP2m45Bv3hmnR7"
+            "ttAwkb2UNYyoXdHVt4gwBqRrJqLUU2JrM43HippxiWpHra/0/*)"
+        )
+        parsed = Descriptor.from_string(body)
+        self.assertEqual(str(Descriptor.from_string(body + "#lj5cryhp")), str(parsed))
+        for suffix in (
+            "#lj5cryhq",
+            "#deadbeef",
+            "#",
+            "#lj5cryh",
+            "#lj5cryhpq",
+            "#LJ5CRYHP",
+            "#lj5cryhp#extra",
+            "#lj5cryhp trailing",
+        ):
+            self.assertRaises(DescriptorError, Descriptor.from_string, body + suffix)
+        self.assertRaises(
+            DescriptorError,
+            Descriptor.from_string,
+            body.replace("/0/*", "/1/*") + "#lj5cryhp",
+        )
+        self.assertRaises(DescriptorError, Descriptor.from_string, body + "garbage")
+
     def test_desc_checksum(self):
         """Tests descriptor checksums"""
         desc = (
@@ -166,7 +193,7 @@ class DescriptorTest(TestCase):
             "wsh(or_d(pk([55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1>/*),and_v(v:pkh([3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<0;1>/*),older(6))))#x09nw3rv",
 
             # # LIANA_TAPROOT_MINISCRIPT_DESCRIPTOR
-            "tr([55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1>/*,and_v(v:pk([3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<4;2>/*),older(6)))#qjluv5ue",
+            "tr([55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1>/*,and_v(v:pk([3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<4;2>/*),older(6)))#d666ke4x",
 
             # # LIANA_TAP_EXPANDING_MINISCRIPT_DESCRIPTOR
             "tr(xpub661MyMwAqRbcFHMDceyRcHhEfeDBXneBmbTnqujM6EumzeNcd8wrs3SHGzkETt7dDwqSCmDJx2rz6uKEddXRcYUWuAu6rkaj4L2QuVxqNUS/<0;1>/*,{and_v(v:multi_a(2,[55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<2;3>/*,[3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<2;3>/*,[d3a80c8b/48'/0'/0'/2']xpub6FKYY6y3oVi7ihSCszFKRSeZj5SzrfSsUFXhKqjMV4iigrLhxwMX3mrjioNyLTZ5iD3u4wU9S3tyzpJGxhd5geaXoQ68jGz2M6dfh2zJrUv/<0;1>/*),older(65535)),multi_a(2,[55f8fc5d/48'/0'/0'/2']xpub6EKmKYGYc1WY6t9d3d9SksR8keSaPZbFa6tqsGiH4xVxx8d2YyxSX7WG6yXEX3CmG54dPCxaapDw1XsjwCmfoqP7tbsAeqMVfKvqSAu4ndy/<0;1>/*,[3e15470d/48'/0'/0'/2']xpub6F2P6Pz5KLPgCc6pTBd2xxCunaSYWc8CdkL28W5z15pJrN3aCYY7mCUAkCMtqrgT2wdhAGgRnJxAkCCUpGKoXKxQ57yffEGmPwtYA3DEXwu/<0;1>/*)})#uyj29ygt",
@@ -223,7 +250,6 @@ class DescriptorTest(TestCase):
         for d in keys:
             Descriptor.from_string(d)
 
-
         # invalid
         keys = [
             # # LIANA_MINISCRIPT_DESCRIPTOR
@@ -247,6 +273,81 @@ class DescriptorTest(TestCase):
         d = "sh(or_b(pk(%s),s:pk(%s)))" % tuple(keys)
         with self.assertRaises(DescriptorError):
             Descriptor.from_string(d)
+
+    def test_wpkh_uncompressed_key(self):
+        U = "04c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee51ae168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a"
+        C = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        # uncompressed keys are not allowed in wpkh() and sh(wpkh())
+        for d in ["wpkh(%s)", "sh(wpkh(%s))"]:
+            self.assertRaises(DescriptorError, Descriptor.from_string, d % U)
+            Descriptor.from_string(d % C)
+        # wsh() is segwit v0 too, miniscript included
+        for d in ["wsh(pk(%s))", "sh(wsh(pk(%s)))", "wsh(multi(1,%s))"]:
+            self.assertRaises(DescriptorError, Descriptor.from_string, d % U)
+            Descriptor.from_string(d % C)
+        # but are fine for legacy scripts
+        for d in ["pkh(%s)", "sh(pk(%s))"]:
+            Descriptor.from_string(d % U)
+
+    def test_tr_uncompressed_key(self):
+        U = (
+            "04c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee51ae"
+            "168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a"
+        )
+        UWIF = "5HpjE2Hs7vjU4SN3YyPQCdhzCu92WoEeuE6PWNuiPyTu3ESGnzn"
+        C = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        X = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        # BIP 386: uncompressed keys are not allowed in tr()
+        for d in [
+            "tr(%s)" % U,
+            "tr(%s)" % UWIF,
+            "tr(%s,pk(%s))" % (C, U),
+            "tr(%s,multi_a(1,%s))" % (C, U),
+            "tr(%s,{pk(%s),pk(%s)})" % (C, C, U),
+            "tr(%s,{pk(%s),{pk(%s),multi_a(1,%s)}})" % (C, C, C, U),
+        ]:
+            self.assertRaises(DescriptorError, Descriptor.from_string, d)
+
+        # direct construction with uncompressed key must also fail
+        ukey = Key(ec.PublicKey.parse(unhexlify(U)))
+        self.assertRaises(DescriptorError, Descriptor, key=ukey, taproot=True)
+
+        # compressed and x-only keys are valid
+        for d in [
+            "tr(%s)" % C,
+            "tr(%s)" % X,
+            "tr(%s,pk(%s))" % (C, C),
+            "tr(%s,multi_a(1,%s))" % (C, C),
+            "tr(%s,{pk(%s),pk(%s)})" % (C, C, X),
+        ]:
+            Descriptor.from_string(d)
+
+    def test_taproot_remains_false_for_uncompressed_key_misused_in_tr_descriptor(self):
+        U = (
+            "04c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee51ae"
+            "168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a"
+        )
+        ukey = Key(ec.PublicKey.parse(unhexlify(U)))
+        self.assertRaises(DescriptorError, Descriptor, key=ukey, taproot=True)
+        self.assertFalse(ukey.taproot)
+        # same for an uncompressed key in a taptree leaf
+        leaf = Miniscript.from_string("pk(%s)" % U)
+        self.assertRaises(DescriptorError, TapTree, TapLeaf(leaf))
+        self.assertFalse(leaf.keys[0].taproot)
+
+    def test_taproot_remains_false_for_keys_processed_before_tr_descriptor_exception(self):
+        C = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        U = (
+            "04c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee51ae"
+            "168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a"
+        )
+        leaf = Miniscript.from_string("and_v(v:pk(%s),pk(%s))" % (C, U))
+        self.assertRaises(DescriptorError, TapTree, TapLeaf(leaf))
+        self.assertFalse(leaf.keys[0].taproot)
+        multi = Miniscript.from_string("multi(1,%s,%s)" % (C, U))
+        multi.keys[0].taproot = True
+        self.assertRaises(DescriptorError, Descriptor, miniscript=multi)
+        self.assertTrue(multi.keys[0].taproot)
 
     def test_keys(self):
         keys = [
@@ -304,11 +405,11 @@ class DescriptorTest(TestCase):
     def test_miniscript_compat(self):
         """Test we can parse Miniscript Descriptors created by other implementations"""
         generalistic_descs = [
-            "wsh(thresh(1,pk(xpub6BaZSKgpaVvibu2k78QsqeDWXp92xLHZxiu1WoqLB9hKhsBf3miBUDX7PJLgSPvkj66ThVHTqdnbXpeu8crXFmDUd4HeM4s4miQS2xsv3Qb/*)))#cwycq5x",
+            "wsh(thresh(1,pk(xpub6BaZSKgpaVvibu2k78QsqeDWXp92xLHZxiu1WoqLB9hKhsBf3miBUDX7PJLgSPvkj66ThVHTqdnbXpeu8crXFmDUd4HeM4s4miQS2xsv3Qb/*)))#cwycq5xu",
             "wsh(multi(2,xpub6AHA9hZDN11k2ijHMeS5QqHx2KP9aMBRhTDqANMnwVtdyw2TDYRmF8PjpvwUFcL1Et8Hj59S3gTSMcUQ5gAqTz3Wd8EsMTmF3DChhqPQBnU/*,xpub6AaffFGfH6WXfm6pwWzmUMuECQnoLeB3agMKaLyEBZ5ZVfwtnS5VJKqXBt8o5ooCWVy2H87GsZshp7DeKE25eWLyd1Ccuh2ZubQUkgpiVux/*))#n3cj9mhy",
             "wsh(andor(thresh(1,pk(xpub6BaZSKgpaVvibu2k78QsqeDWXp92xLHZxiu1WoqLB9hKhsBf3miBUDX7PJLgSPvkj66ThVHTqdnbXpeu8crXFmDUd4HeM4s4miQS2xsv3Qb/*)),and_v(v:multi(2,03b506a1dbe57b4bf48c95e0c7d417b87dd3b4349d290d2e7e9ba72c912652d80a,0295e7f5d12a2061f1fd2286cefec592dff656a19f55f4f01305d6aa56630880ce),older(6)),thresh(2,pkh(xpub6AHA9hZDN11k2ijHMeS5QqHx2KP9aMBRhTDqANMnwVtdyw2TDYRmF8PjpvwUFcL1Et8Hj59S3gTSMcUQ5gAqTz3Wd8EsMTmF3DChhqPQBnU/*),a:pkh(xpub6AaffFGfH6WXfm6pwWzmUMuECQnoLeB3agMKaLyEBZ5ZVfwtnS5VJKqXBt8o5ooCWVy2H87GsZshp7DeKE25eWLyd1Ccuh2ZubQUkgpiVux/*))))#76jsyzdg",
             "wsh(or_d(pk([40259ab7/48'/1'/0'/2']tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*),and_v(v:pkh([842a626e/48'/1'/0'/2']tpubDENBboujRvpkS8SgZsrpqG2BCUBoaAc4c57jHFe1NwKAtfVjDZDUadQKYv4pkAEF2afPv6TtQ2BoYFJAPLbuKpL1usiySERZekGo4JmnWhh/<0;1>/*),older(65535))))#deguz53x",
-            "wsh(or_d(pk([40259ab7/48h/1h/0h/2h]tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*),and_v(v:pkh([842a626e/48H/1H/0H/2H]tpubDENBboujRvpkS8SgZsrpqG2BCUBoaAc4c57jHFe1NwKAtfVjDZDUadQKYv4pkAEF2afPv6TtQ2BoYFJAPLbuKpL1usiySERZekGo4JmnWhh/<0;1>/*),older(65535))))#deguz53x",
+            "wsh(or_d(pk([40259ab7/48h/1h/0h/2h]tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*),and_v(v:pkh([842a626e/48H/1H/0H/2H]tpubDENBboujRvpkS8SgZsrpqG2BCUBoaAc4c57jHFe1NwKAtfVjDZDUadQKYv4pkAEF2afPv6TtQ2BoYFJAPLbuKpL1usiySERZekGo4JmnWhh/<0;1>/*),older(65535))))#0c289srf",
             "wsh(and_v(v:0,and_v(v:pk([40259ab7/48h/1h/0h/2h]tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*),pk([40259ab7/48h/1h/0h/2h]tpubDFcY6nTiMAWBd5d2bS8JZvjcaLjC6GE6XnPAJAPUkVj5wa5Pyb4gumx1ZWvnXQ8tmorCmpAyai69K9hD2mGQUeNkuXfjztsfqnE5FMk1CCh/<0;1>/*))))",
             "wsh(and_v(v:0,and_v(v:0,0)))",
         ]
@@ -324,6 +425,36 @@ class DescriptorTest(TestCase):
         ]
         for desc in invalid_descs:
             self.assertRaises(MiniscriptError, Descriptor.from_string, desc)
+
+    def test_andor_requires_dissatisfiable_unit_left_child(self):
+        key = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        for template in ("andor(%s,1,0)", "and_n(%s,1)"):
+            for left in (
+                "1",
+                "or_i(1,1)",
+                "or_i(0,older(10))",
+                "dv:older(1)",
+                "older(10)",
+            ):
+                source = template % left
+                fragment = Miniscript.from_string(source)
+                with self.assertRaises(MiniscriptError):
+                    fragment.verify()
+                with self.assertRaises(MiniscriptError):
+                    Descriptor.from_string("wsh(%s)" % source)
+            for left in ("0", "pk(%s)" % key):
+                source = template % left
+                fragment = Miniscript.from_string(source)
+                fragment.verify()
+                if left == "0":
+                    # Type-valid but unsatisfiable: Core rejects these as
+                    # descriptors. Until sanity checks (#144), only assert
+                    # verify(); pk() still covers descriptor parsing.
+                    continue
+                self.assertEqual(
+                    Descriptor.from_string("wsh(%s)" % source).miniscript.compile(),
+                    fragment.compile(),
+                )
 
     def test_len(self):
         """Checks that len(miniscript) returns correct length"""

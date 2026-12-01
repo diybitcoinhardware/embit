@@ -2,8 +2,12 @@
 # https://github.com/bitcoin/bips/blob/master/bip-0174.mediawiki#Test_Vectors
 
 from binascii import hexlify, unhexlify
+from io import BytesIO
+from embit import bip32, ec, script
 from embit.bip32 import HDKey
-from embit.psbt import PSBT
+from embit.psbt import PSBT, DerivationPath
+from embit.psbtview import PSBTView
+from embit.transaction import Transaction, TransactionInput, TransactionOutput
 from unittest import TestCase
 
 INVALID_VECTORS = [
@@ -66,6 +70,11 @@ VALID_VECTORS = [
 ]
 
 
+SIGN_XKEY = "tprv8ZgxMBicQKsPd9TeAdPADNnSyH9SSUUbTVeFszDE23Ki6TBB5nCefAdHkK8Fm3qMQR6sHwA56zqRmKmxnHk37JkiFzvncDqoKmPWubu7hDF"
+# 1 segwit and 1 legacy input, signable with SIGN_XKEY
+SIGN_PSBT_HEX = "70736274ff01009a020000000258e87a21b56daf0c23be8e7070456c336f7cbaa5c8757924f545887bb2abdd750000000000ffffffff838d0427d0ec650a68aa46bb0b098aea4422c071b2ca78352a077959d07cea1d0100000000ffffffff0270aaf00800000000160014d85c2b71d0060b09c9886aeb815e50991dda124d00e1f5050000000016001400aea9a2e5f0f876a588df5546e8742d1d87008f00000000000100bb0200000001aad73931018bd25f84ae400b68848be09db706eac2ac18298babee71ab656f8b0000000048473044022058f6fc7c6a33e1b31548d481c826c015bd30135aad42cd67790dab66d2ad243b02204a1ced2604c6735b6393e5b41691dd78b00f0c5942fb9f751856faa938157dba01feffffff0280f0fa020000000017a9140fb9463421696b82c833af241c78c17ddbde493487d0f20a270100000017a91429ca74f8a08f81999428185c97b5d852e4063f618765000000010304010000000104475221029583bf39ae0a609747ad199addd634fa6108559d6c5cd39b4c2183f1ab96e07f2102dab61ff49a14db6a7d02b0cd1fbb78fc4b18312b5b4e54dae4dba2fbfef536d752ae2206029583bf39ae0a609747ad199addd634fa6108559d6c5cd39b4c2183f1ab96e07f10d90c6a4f000000800000008000000080220602dab61ff49a14db6a7d02b0cd1fbb78fc4b18312b5b4e54dae4dba2fbfef536d710d90c6a4f0000008000000080010000800001012000c2eb0b0000000017a914b7f5faf40e3d40a5a459b1db3535f2b72fa921e8870103040100000001042200208c2353173743b595dfb4a07b72ba8e42e3797da74e87fe7d9d7497e3b2028903010547522103089dc10c7ac6db54f91329af617333db388cead0c231f723379d1b99030b02dc21023add904f3d6dcf59ddb906b0dee23529b7ffb9ed50e5e86151926860221f0e7352ae2206023add904f3d6dcf59ddb906b0dee23529b7ffb9ed50e5e86151926860221f0e7310d90c6a4f000000800000008003000080220603089dc10c7ac6db54f91329af617333db388cead0c231f723379d1b99030b02dc10d90c6a4f00000080000000800200008000220203a9a4c37f5996d3aa25dbac6b570af0650394492942460b354753ed9eeca5877110d90c6a4f000000800000008004000080002202027f6399757d2eff55a136ad02c684b1838b6556e5f1b6b34282a94b6b5005109610d90c6a4f00000080000000800500008000"
+
+
 class PSBTTest(TestCase):
     def test_invalid_psbts(self):
         for psbt_str in INVALID_VECTORS:
@@ -88,10 +97,8 @@ class PSBTTest(TestCase):
 
     def test_sign(self):
         """Parses a PSBT, signs both inputs (1 segwit and 1 legacy), and verifies each signature is correct"""
-        xkey = HDKey.from_base58(
-            "tprv8ZgxMBicQKsPd9TeAdPADNnSyH9SSUUbTVeFszDE23Ki6TBB5nCefAdHkK8Fm3qMQR6sHwA56zqRmKmxnHk37JkiFzvncDqoKmPWubu7hDF"
-        )
-        psbt_str = "70736274ff01009a020000000258e87a21b56daf0c23be8e7070456c336f7cbaa5c8757924f545887bb2abdd750000000000ffffffff838d0427d0ec650a68aa46bb0b098aea4422c071b2ca78352a077959d07cea1d0100000000ffffffff0270aaf00800000000160014d85c2b71d0060b09c9886aeb815e50991dda124d00e1f5050000000016001400aea9a2e5f0f876a588df5546e8742d1d87008f00000000000100bb0200000001aad73931018bd25f84ae400b68848be09db706eac2ac18298babee71ab656f8b0000000048473044022058f6fc7c6a33e1b31548d481c826c015bd30135aad42cd67790dab66d2ad243b02204a1ced2604c6735b6393e5b41691dd78b00f0c5942fb9f751856faa938157dba01feffffff0280f0fa020000000017a9140fb9463421696b82c833af241c78c17ddbde493487d0f20a270100000017a91429ca74f8a08f81999428185c97b5d852e4063f618765000000010304010000000104475221029583bf39ae0a609747ad199addd634fa6108559d6c5cd39b4c2183f1ab96e07f2102dab61ff49a14db6a7d02b0cd1fbb78fc4b18312b5b4e54dae4dba2fbfef536d752ae2206029583bf39ae0a609747ad199addd634fa6108559d6c5cd39b4c2183f1ab96e07f10d90c6a4f000000800000008000000080220602dab61ff49a14db6a7d02b0cd1fbb78fc4b18312b5b4e54dae4dba2fbfef536d710d90c6a4f0000008000000080010000800001012000c2eb0b0000000017a914b7f5faf40e3d40a5a459b1db3535f2b72fa921e8870103040100000001042200208c2353173743b595dfb4a07b72ba8e42e3797da74e87fe7d9d7497e3b2028903010547522103089dc10c7ac6db54f91329af617333db388cead0c231f723379d1b99030b02dc21023add904f3d6dcf59ddb906b0dee23529b7ffb9ed50e5e86151926860221f0e7352ae2206023add904f3d6dcf59ddb906b0dee23529b7ffb9ed50e5e86151926860221f0e7310d90c6a4f000000800000008003000080220603089dc10c7ac6db54f91329af617333db388cead0c231f723379d1b99030b02dc10d90c6a4f00000080000000800200008000220203a9a4c37f5996d3aa25dbac6b570af0650394492942460b354753ed9eeca5877110d90c6a4f000000800000008004000080002202027f6399757d2eff55a136ad02c684b1838b6556e5f1b6b34282a94b6b5005109610d90c6a4f00000080000000800500008000"
+        xkey = HDKey.from_base58(SIGN_XKEY)
+        psbt_str = SIGN_PSBT_HEX
         exp_partial_sigs = [
             {
                 "029583bf39ae0a609747ad199addd634fa6108559d6c5cd39b4c2183f1ab96e07f": "3044022074018ad4180097b873323c0015720b3684cc8123891048e7dbcd9b55ad679c99022073d369b740e3eb53dcefa33823c8070514ca55a7dd9544f157c167913261118c01",
@@ -118,3 +125,91 @@ class PSBTTest(TestCase):
                         hexlify(act_sig).decode("utf-8"),
                         exp_partial_sigs[i][act_pub_str],
                     )
+
+
+class KeyOriginTest(TestCase):
+    """Which key origins of an input sign_with() takes signing keys from."""
+
+    ROOT = HDKey.from_seed(bytes(range(32)))
+    PATH = "m/84h/1h/5h/0/0"
+    SCRIPT_TYPES = ("p2wpkh", "p2sh-p2wpkh", "p2pkh", "p2wsh")
+
+    def key(self):
+        return self.ROOT.derive(self.PATH).key
+
+    def psbt(self, script_type, version, taproot_origin):
+        """One input of the given type that pays to itself, as raw bytes.
+
+        The key origin goes into bip32_derivations, or with `taproot_origin`
+        only into taproot_bip32_derivations.
+        """
+        pub = self.key().get_public_key()
+        redeem_script = None
+        witness_script = None
+        if script_type == "p2wpkh":
+            spk = script.p2wpkh(pub)
+        elif script_type == "p2sh-p2wpkh":
+            redeem_script = script.p2wpkh(pub)
+            spk = script.p2sh(redeem_script)
+        elif script_type == "p2pkh":
+            spk = script.p2pkh(pub)
+        else:
+            witness_script = script.multisig(1, [pub])
+            spk = script.p2wsh(witness_script)
+        previous = Transaction(
+            vin=[TransactionInput(bytes(32), 0)],
+            vout=[TransactionOutput(10000, spk)],
+        )
+        psbt = PSBT(
+            Transaction(
+                vin=[TransactionInput(previous.txid(), 0)],
+                vout=[TransactionOutput(9000, spk)],
+            ),
+            version=version,
+        )
+        inp = psbt.inputs[0]
+        inp.non_witness_utxo = previous
+        inp.redeem_script = redeem_script
+        inp.witness_script = witness_script
+        origin = DerivationPath(self.ROOT.my_fingerprint, bip32.parse_path(self.PATH))
+        if taproot_origin:
+            xonly = ec.PublicKey.from_xonly(pub.xonly())
+            inp.taproot_bip32_derivations[xonly] = ([], origin)
+        else:
+            inp.bip32_derivations[pub] = origin
+        return psbt.serialize()
+
+    def cases(self, taproot_origin):
+        for script_type in self.SCRIPT_TYPES:
+            for version in (None, 2):
+                label = "%s, version %r" % (script_type, version)
+                yield self.psbt(script_type, version, taproot_origin), label
+
+    def test_key_origin_signs(self):
+        pub = self.key().get_public_key()
+        for raw, label in self.cases(taproot_origin=False):
+            psbt = PSBT.parse(raw)
+            self.assertEqual(psbt.sign_with(self.ROOT), 1, label)
+            sig = psbt.inputs[0].partial_sigs[pub]
+            self.assertTrue(
+                pub.verify(ec.Signature.parse(sig[:-1]), psbt.sighash(0)), label
+            )
+            sigs = BytesIO()
+            view = PSBTView.view(BytesIO(raw))
+            self.assertEqual(view.sign_with(self.ROOT, sigs), 1, label)
+
+    def test_taproot_key_origin_does_not_sign_other_inputs(self):
+        # A taproot key origin says nothing about an input that is not
+        # taproot: a caller checking the paths of such an input reads
+        # bip32_derivations and would never see this one.
+        for raw, label in self.cases(taproot_origin=True):
+            psbt = PSBT.parse(raw)
+            self.assertEqual(len(psbt.inputs[0].taproot_bip32_derivations), 1, label)
+            self.assertEqual(psbt.sign_with(self.ROOT), 0, label)
+            self.assertEqual(len(psbt.inputs[0].partial_sigs), 0, label)
+            self.assertEqual(psbt.serialize(), raw, label)
+            sigs = BytesIO()
+            view = PSBTView.view(BytesIO(raw))
+            self.assertEqual(view.sign_with(self.ROOT, sigs), 0, label)
+            # only the separator that ends the input
+            self.assertEqual(sigs.getvalue(), b"\x00", label)

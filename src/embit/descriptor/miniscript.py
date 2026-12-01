@@ -276,7 +276,7 @@ class AndOr(Miniscript):
         if self.args[0].type != "B":
             raise MiniscriptError("andor: X should be 'B'")
         px = self.args[0].properties
-        if "d" not in px and "u" not in px:
+        if "d" not in px or "u" not in px:
             raise MiniscriptError("andor: X should be 'du'")
         if self.args[1].type != self.args[2].type:
             raise MiniscriptError("andor: Y and Z should have the same types")
@@ -424,7 +424,7 @@ class AndN(Miniscript):
         if self.args[0].type != "B":
             raise MiniscriptError("and_n: X should be 'B'")
         px = self.args[0].properties
-        if "d" not in px and "u" not in px:
+        if "d" not in px or "u" not in px:
             raise MiniscriptError("and_n: X should be 'du'")
         if self.args[1].type != "B":
             raise MiniscriptError("and_n: Y should be B")
@@ -960,9 +960,10 @@ class V(Wrapper):
 
     def inner_compile(self):
         """Checks last check code and makes it verify"""
-        if self.carg[-1] in [0xAC, 0xAE, 0x9C, 0x87]:
-            return self.carg[:-1] + bytes([self.carg[-1] + 1])
-        return self.carg + b"\x69"
+        compiled = self.carg
+        if compiled[-1] in [0xAC, 0xAE, 0x9C, 0x87]:
+            return compiled[:-1] + bytes([compiled[-1] + 1])
+        return compiled + b"\x69"
 
     def verify(self):
         super().verify()
