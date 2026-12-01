@@ -103,12 +103,13 @@ class PSBTVerificationTest(TestCase):
 
     def test_refusal_clears_an_earlier_verification(self):
         for version in VERSIONS:
+            label = "version %r" % version
             inp = funded_psbt(version)[0].inputs[0]
-            self.assertTrue(inp.verify())
-            self.assertTrue(inp.is_verified)
+            self.assertTrue(inp.verify(), label)
+            self.assertTrue(inp.is_verified, label)
             inp.witness_utxo = TransactionOutput(1000, inp.witness_utxo.script_pubkey)
-            self.assert_refused("Witness utxo doesn't match", inp.verify)
-            self.assertFalse(inp.is_verified)
+            self.assert_refused("Witness utxo doesn't match", inp.verify, label)
+            self.assertFalse(inp.is_verified, label)
 
     def test_verify_rejects_invalid_non_witness_output_index(self):
         for index in (-1, 1, None):
