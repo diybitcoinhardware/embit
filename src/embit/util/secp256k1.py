@@ -75,12 +75,6 @@ except ImportError:
         except AttributeError:
             return False
 
-    # Removed from upstream `bitcoin-core/secp256k1` v0.7.0+; present in
-    # zkp and upstream <= v0.6.0.
-    _RELEASE_REMOVED_SYMBOLS = {
-        "ec_privkey_tweak_mul": "secp256k1_ec_privkey_tweak_mul",
-    }
-
     # Optional modules in upstream `bitcoin-core/secp256k1`. A maintainer
     # can compile these in or out via libsecp's ``--enable-module-*``
     # configure flags. Always present in zkp.
@@ -89,10 +83,10 @@ except ImportError:
         "ecdh": "secp256k1_ecdh",
         # --enable-module-extrakeys
         "xonly_pubkey_from_pubkey": "secp256k1_xonly_pubkey_from_pubkey",
+        "keypair_create": "secp256k1_keypair_create",
         # --enable-module-schnorrsig
         "schnorrsig_verify": "secp256k1_schnorrsig_verify",
-        "schnorrsig_sign": "secp256k1_schnorrsig_sign",
-        "keypair_create": "secp256k1_keypair_create",
+        "schnorrsig_sign": "secp256k1_schnorrsig_sign32",
         # --enable-module-recovery
         "ecdsa_sign_recoverable": "secp256k1_ecdsa_sign_recoverable",
         "ecdsa_recoverable_signature_parse_compact": (
@@ -133,11 +127,7 @@ except ImportError:
 
     # MicroPython 1.11 parses this file too and has no ``**`` dict unpacking.
     _OPTIONAL_SYMBOLS = {}
-    for _symbols in (
-        _RELEASE_REMOVED_SYMBOLS,
-        _UPSTREAM_OPTIONAL_MODULE_SYMBOLS,
-        _ZKP_ONLY_SYMBOLS,
-    ):
+    for _symbols in (_UPSTREAM_OPTIONAL_MODULE_SYMBOLS, _ZKP_ONLY_SYMBOLS):
         _OPTIONAL_SYMBOLS.update(_symbols)
     for _name, _symbol in _OPTIONAL_SYMBOLS.items():
         if _has_ctypes_symbol(_symbol):

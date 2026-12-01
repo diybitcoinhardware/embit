@@ -1,3 +1,4 @@
+import ctypes
 from binascii import hexlify
 from unittest import TestCase, skipUnless
 from embit.util import ctypes_secp256k1, secp256k1
@@ -123,6 +124,82 @@ class BindingsTest(TestCase):
             # downstream consumer.
             keypair = ctypes_secp256k1.keypair_create(secret)
             self.assertEqual(len(keypair), 96)
+
+    @skipUnless(
+        _SCHNORR_AVAILABLE,
+        "secp256k1 build is missing the Schnorr module",
+    )
+    def test_schnorr_aux_length(self):
+        with self.assertRaises(ValueError):
+            ctypes_secp256k1.schnorrsig_sign(b"q" * 32, b"5" * 32, None, b"4" * 31)
+
+    @skipUnless(
+        _SCHNORR_AVAILABLE,
+        "secp256k1 build is missing the Schnorr module",
+    )
+    def test_schnorr_custom_nonce_function(self):
+        secret, msg, nonce, data = b"5" * 32, b"q" * 32, b"7" * 32, b"d" * 32
+        seen = []
+
+        @ctypes.CFUNCTYPE(
+            ctypes.c_int,
+            ctypes.c_void_p,  # nonce32
+            ctypes.c_void_p,  # msg
+            ctypes.c_size_t,  # msglen
+            ctypes.c_void_p,  # key32
+            ctypes.c_void_p,  # xonly_pk32
+            ctypes.c_void_p,  # algo
+            ctypes.c_size_t,  # algolen
+            ctypes.c_void_p,  # data
+        )
+        def nonce_function(nonce32, msg_ptr, msglen, key32, pk32, algo, algolen, ptr):
+            seen.append((ctypes.string_at(msg_ptr, msglen), ctypes.string_at(ptr, 32)))
+            ctypes.memmove(nonce32, nonce, 32)
+            return 1
+
+        sig = ctypes_secp256k1.schnorrsig_sign(msg, secret, nonce_function, data)
+        self.assertEqual(seen, [(msg, data)])
+        # the signature's R is the x coordinate of nonce * G
+        nonce_point = ctypes_secp256k1.ec_pubkey_create(nonce)
+        self.assertEqual(
+            sig[:32], ctypes_secp256k1.ec_pubkey_serialize(nonce_point)[1:]
+        )
+        pub, _ = ctypes_secp256k1.xonly_pubkey_from_pubkey(
+            ctypes_secp256k1.ec_pubkey_create(secret)
+        )
+        self.assertTrue(ctypes_secp256k1.schnorrsig_verify(sig, msg, pub))
+
+    def test_outdated_build_is_detected(self):
+        """The loader must skip builds without secp256k1_ec_seckey_*, and
+        builds before v0.2.0, whose schnorrsig functions take other arguments
+        under the same names."""
+
+        class _CoreSeckey:
+            secp256k1_ec_seckey_negate = None
+            secp256k1_ec_seckey_tweak_add = None
+            secp256k1_ec_seckey_tweak_mul = None
+
+        class OldSchnorrBuild(_CoreSeckey):
+            secp256k1_schnorrsig_verify = None
+            secp256k1_schnorrsig_sign = None
+
+        class PreSeckeyBuild:
+            secp256k1_ec_privkey_negate = None
+            secp256k1_ec_privkey_tweak_add = None
+            secp256k1_ec_privkey_tweak_mul = None
+
+        class CurrentBuild(_CoreSeckey):
+            secp256k1_schnorrsig_verify = None
+            secp256k1_schnorrsig_sign32 = None
+
+        class NoSchnorrBuild(_CoreSeckey):
+            pass
+
+        self.assertTrue(ctypes_secp256k1._is_outdated(OldSchnorrBuild))
+        self.assertTrue(ctypes_secp256k1._is_outdated(PreSeckeyBuild))
+        self.assertFalse(ctypes_secp256k1._is_outdated(CurrentBuild))
+        self.assertFalse(ctypes_secp256k1._is_outdated(NoSchnorrBuild))
+        self.assertFalse(ctypes_secp256k1._is_outdated(ctypes_secp256k1._secp))
 
     @skipUnless(
         _RECOVERY_AVAILABLE,
