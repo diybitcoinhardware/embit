@@ -185,7 +185,7 @@ def address_to_scriptpubkey(addr):
                 return Script(b"\xa9\x14" + data[1:] + b"\x87")
     except:
         # fail - then it's bech32 address
-        hrp = addr.split("1")[0]
+        hrp = addr.split("1")[0].lower()
         ver, data = bech32.decode(hrp, addr)
         if ver not in [0, 1] or len(data) not in [20, 32]:
             raise EmbitError("Invalid bech32 address")
