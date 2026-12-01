@@ -476,17 +476,6 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         ]
         secp256k1.secp256k1_rangeproof_sign.restype = c_int
 
-        # musig
-        secp256k1.secp256k1_musig_pubkey_combine.argtypes = [
-            c_void_p,
-            c_void_p,
-            c_char_p,
-            c_void_p,
-            c_void_p,
-            c_size_t,
-        ]
-        secp256k1.secp256k1_musig_pubkey_combine.restype = c_int
-
         # surjection proofs
         secp256k1.secp256k1_surjectionproof_initialize.argtypes = [
             c_void_p,  # const secp256k1_context* ctx,
@@ -1190,19 +1179,6 @@ def rangeproof_sign(
     if res != 1:
         raise RuntimeError("Failed to generate the proof")
     return bytes(proof[: prooflen.contents.value])
-
-
-@locked
-def musig_pubkey_combine(*args, context=_secp.ctx):
-    pub = bytes(64)
-    # TODO: strange that behaviour is different from pubkey_combine...
-    pubkeys = b"".join(args)  # (c_char_p * len(args))(*args)
-    res = _secp.secp256k1_musig_pubkey_combine(
-        context, None, pub, None, pubkeys, len(args)
-    )
-    if res == 0:
-        raise ValueError("Failed to combine pubkeys")
-    return pub
 
 
 # surjection proof
