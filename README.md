@@ -30,7 +30,8 @@ fallback. If the library is missing, importing `embit.util.secp256k1` (or any mo
 that depends on it, such as `embit.ec`, `embit.bip32`, or `embit.psbt`) fails fast
 with `embit.util.secp256k1.Libsecp256k1NotAvailable` (a subclass of `ImportError`)
 whose message describes how to build the library. This is a build/setup
-error, not a runtime condition to be detected later.
+error, not a runtime condition to be detected later. Modules that do not use
+the library, such as `embit.bip39` and `embit.bech32`, import without it.
 
 ctypes library discovery order is:
 

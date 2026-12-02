@@ -1,6 +1,13 @@
+import sys
 from . import ec
 from .base import EmbitKey, EmbitError
-from .misc import copy, const, secp256k1
+from .misc import copy, const
+
+if sys.implementation.name == "micropython":
+    import secp256k1
+else:
+    from .util import secp256k1
+
 from .networks import NETWORKS
 from . import base58
 from . import hashes

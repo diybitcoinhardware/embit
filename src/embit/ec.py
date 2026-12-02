@@ -1,6 +1,12 @@
+import sys
 from . import base58
 from . import hashes
-from .misc import secp256k1
+
+if sys.implementation.name == "micropython":
+    import secp256k1
+else:
+    from .util import secp256k1
+
 from .networks import NETWORKS
 from .base import EmbitBase, EmbitError, EmbitKey
 from binascii import hexlify, unhexlify
