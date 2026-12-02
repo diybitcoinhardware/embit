@@ -40,6 +40,7 @@ jobs:
           ref: ${{ steps.resolve-tag.outputs.release_tag }}
           fetch-depth: 0
           persist-credentials: false
+          submodules: recursive
 
       - name: Verify tag exists locally
         run: git rev-parse --verify "refs/tags/${{ steps.resolve-tag.outputs.release_tag }}"
@@ -62,8 +63,17 @@ jobs:
       - name: Install package
         run: python -m pip install --no-deps -e .
 
+      - name: Build and stage libsecp256k1 for tests
+        run: |
+          make -C secp256k1
+          mkdir -p secp256k1/secp256k1-zkp/.libs
+          cp secp256k1/build/libsecp256k1_linux_x86_64.so secp256k1/secp256k1-zkp/.libs/libsecp256k1.so
+
       - name: Run tests
         run: pytest
+
+      - name: Clean local libsecp256k1 build outputs before packaging
+        run: rm -rf secp256k1/build secp256k1/secp256k1-zkp/.libs
 
       - name: Build artifacts
         run: python -m build --sdist --wheel --no-isolation
