@@ -54,15 +54,17 @@ docker run --rm \
     embit-libsecp armv7l
 ```
 
-The resulting file is `secp256k1/build/libsecp256k1_linux_armv7l.so`. The
-container also automatically stages a copy at
-`secp256k1/secp256k1-zkp/.libs/libsecp256k1.so` (the path the `embit` ctypes
-loader checks first), so once the run completes `embit` will pick it up with
-no further action. If you want a different deployment layout, copy the
-artifact from `secp256k1/build/` to wherever you need it. See the universal
-staging notes at
+The resulting file is `secp256k1/build/libsecp256k1_linux_armv7l.so`. ARM
+builds are not staged, because a copy in the build host's tree would replace
+the library the host itself loads: copy the file to the device and stage it
+there. See the universal staging notes at
 [`../secp256k1/README.md`](../secp256k1/README.md#make-embit-find-your-built-library-all-platforms),
 including the macOS / Homebrew compatibility note.
+
+For `amd64` and `windows` builds the container also stages a copy at
+`secp256k1/secp256k1-zkp/.libs/libsecp256k1.{so,dll}` (the path the `embit`
+ctypes loader checks first), so on a host of that kind `embit` picks it up
+with no further action.
 
 Re-mount `$PWD/.ccache` on subsequent runs to get fast incremental rebuilds
 across targets. The container also publishes a `ccache -s` summary at the end

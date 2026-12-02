@@ -12,6 +12,10 @@
 #   secp256k1/build/libsecp256k1_<platform>_<arch>.{so,dll}
 # (the Makefile decides the filename based on PLATFORM and ARCH it sees.)
 #
+# amd64 and windows builds are also copied to secp256k1/secp256k1-zkp/.libs/,
+# where the embit ctypes loader looks first. ARM builds are not: they are for
+# another device, and a copy there would replace the build host's library.
+#
 # Run inside the docker image:
 #   docker run --rm -v "$PWD":/embit -v "$PWD/.ccache":/ccache embit-libsecp <target>
 #
@@ -36,7 +40,7 @@ set -euo pipefail
 SECP_DIR="/embit/secp256k1"
 
 usage() {
-    sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 if [ "$#" -lt 1 ] || [ "$1" = "--help" ] || [ "$1" = "-h" ]; then
@@ -153,6 +157,16 @@ if [ ! -f "${SECP_DIR}/build/${BUILT_NAME}" ]; then
     exit 1
 fi
 
+# ARM builds are for another device: staging one would replace the library
+# the build host itself loads.
+case "${BUILT_NAME}" in
+    *_x86_64.so|*.dll) ;;
+    *)
+        EMBIT_SKIP_STAGE=1
+        echo "Not staged: ${BUILT_NAME} is a cross build, copy it to the device yourself."
+        ;;
+esac
+
 if [ "${EMBIT_SKIP_STAGE:-0}" != "1" ]; then
     case "${BUILT_NAME}" in
         *.so)  STAGED_NAME=libsecp256k1.so ;;
@@ -164,6 +178,8 @@ if [ "${EMBIT_SKIP_STAGE:-0}" != "1" ]; then
     esac
     LIBS_DIR="${SECP_DIR}/secp256k1-zkp/.libs"
     mkdir -p "${LIBS_DIR}"
+    # The staged path may be a symlink into build/, which cp would write through.
+    rm -f "${LIBS_DIR}/${STAGED_NAME}"
     cp "${SECP_DIR}/build/${BUILT_NAME}" "${LIBS_DIR}/${STAGED_NAME}"
     echo "Staged: ${SECP_DIR}/build/${BUILT_NAME} -> ${LIBS_DIR}/${STAGED_NAME}"
 fi
