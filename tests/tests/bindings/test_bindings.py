@@ -110,13 +110,19 @@ class BindingsTest(TestCase):
             sig_no_aux = ctypes_secp256k1.schnorrsig_sign(msg, secret)
 
             # with aux data
-            sig_with_aux = ctypes_secp256k1.schnorrsig_sign(msg, secret, None, b"4" * 32)
+            sig_with_aux = ctypes_secp256k1.schnorrsig_sign(
+                msg, secret, None, b"4" * 32
+            )
 
             self.assertTrue(ctypes_secp256k1.schnorrsig_verify(sig_no_aux, msg, pub1))
             self.assertTrue(ctypes_secp256k1.schnorrsig_verify(sig_with_aux, msg, pub1))
 
-            self.assertFalse(ctypes_secp256k1.schnorrsig_verify(sig_no_aux, b"w" * 32, pub1))
-            self.assertFalse(ctypes_secp256k1.schnorrsig_verify(sig_with_aux, b"w" * 32, pub1))
+            self.assertFalse(
+                ctypes_secp256k1.schnorrsig_verify(sig_no_aux, b"w" * 32, pub1)
+            )
+            self.assertFalse(
+                ctypes_secp256k1.schnorrsig_verify(sig_with_aux, b"w" * 32, pub1)
+            )
 
             # libsecp's keypair structure is a 96-byte opaque blob (32-byte
             # secret + 64-byte uncompressed pubkey). Assert the length so a
@@ -215,6 +221,19 @@ class BindingsTest(TestCase):
         expected_pub = ctypes_secp256k1.ec_pubkey_create(secret)
         self.assertEqual(ctypes_secp256k1.ecdsa_recover(sig, msg), expected_pub)
 
+        # compact serialize/parse/convert roundtrip
+        compact, recid = ctypes_secp256k1.ecdsa_recoverable_signature_serialize_compact(
+            sig
+        )
+        self.assertEqual(len(compact), 64)
+        self.assertIn(recid, (0, 1, 2, 3))
+        parsed = ctypes_secp256k1.ecdsa_recoverable_signature_parse_compact(
+            compact, recid
+        )
+        self.assertEqual(parsed, sig)
+        normal = ctypes_secp256k1.ecdsa_recoverable_signature_convert(parsed)
+        self.assertTrue(ctypes_secp256k1.ecdsa_verify(normal, msg, expected_pub))
+
 
 class WrapperImportTest(TestCase):
     """End-to-end coverage of the selector module's fail-fast behavior.
@@ -242,7 +261,7 @@ class WrapperImportTest(TestCase):
         helper = os.path.join(
             os.path.dirname(__file__), "_helper_libsecp_load_failure.py"
         )
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603
             [sys.executable, helper], capture_output=True, text=True
         )
 
