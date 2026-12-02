@@ -38,6 +38,15 @@ _RECOVERY_AVAILABLE = all(
         "ecdsa_recover",
     )
 )
+_RANGEPROOF_AVAILABLE = all(
+    hasattr(secp256k1, name)
+    for name in (
+        "generator_generate_blinded",
+        "pedersen_commit",
+        "rangeproof_sign",
+        "rangeproof_rewind",
+    )
+)
 
 
 class BindingsTest(TestCase):
@@ -261,6 +270,28 @@ class BindingsTest(TestCase):
         self.assertEqual(parsed, sig)
         normal = ctypes_secp256k1.ecdsa_recoverable_signature_convert(parsed)
         self.assertTrue(ctypes_secp256k1.ecdsa_verify(normal, msg, expected_pub))
+
+    @skipUnless(
+        _RANGEPROOF_AVAILABLE,
+        "libsecp256k1 was built without the rangeproof module",
+    )
+    def test_rangeproof_rewind_results_are_independent(self):
+        asset, abf, nonce = b"\x11" * 32, b"\x22" * 32, b"\x33" * 32
+        script_pubkey = b"\x00\x14" + b"\x44" * 20
+        gen = ctypes_secp256k1.generator_generate_blinded(asset, abf)
+        vbfs = (b"\xaa" * 32, b"\xbb" * 32)
+        rewound = []
+        for vbf in vbfs:
+            commit = ctypes_secp256k1.pedersen_commit(vbf, 1000, gen)
+            proof = ctypes_secp256k1.rangeproof_sign(
+                nonce, 1000, commit, vbf, asset + abf, script_pubkey, gen
+            )
+            rewound.append(
+                ctypes_secp256k1.rangeproof_rewind(
+                    proof, nonce, commit, script_pubkey, gen
+                )[1]
+            )
+        self.assertEqual(tuple(rewound), vbfs)
 
 
 class WrapperImportTest(TestCase):
