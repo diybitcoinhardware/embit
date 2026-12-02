@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embit.util.key`). On CPython `libsecp256k1` is required: importing
   `embit.util.secp256k1` (or any module that depends on it) raises
   `embit.util.secp256k1.Libsecp256k1NotAvailable` when it cannot be loaded.
+  Modules that do not use it, such as `embit.bip39` and `embit.bech32`, import
+  without the library.
+- `embit.misc` no longer provides `secp256k1` on CPython; use
+  `from embit.util import secp256k1`.
 - Remove `musig_pubkey_combine` from the ctypes bindings; current
   `secp256k1-zkp` no longer has that API.
 

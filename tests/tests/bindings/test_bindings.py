@@ -303,3 +303,26 @@ class WrapperImportTest(TestCase):
         self.assertEqual(lines[0], "embit.util.secp256k1.Libsecp256k1NotAvailable")
         self.assertEqual(lines[1], "RuntimeError")
         self.assertEqual(lines[2], "simulated libsecp loader failure")
+
+    def test_modules_not_using_secp256k1_import_without_it(self):
+        import os
+        import subprocess
+        import sys
+
+        helper = os.path.join(
+            os.path.dirname(__file__), "_helper_libsecp_load_failure.py"
+        )
+        modules = [
+            "embit.base58",
+            "embit.bech32",
+            "embit.bip39",
+            "embit.hashes",
+            "embit.networks",
+            "embit.script",
+            "embit.slip39",
+            "embit.util.py_ripemd160",
+        ]
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, helper] + modules, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)

@@ -1,3 +1,4 @@
+import sys
 from .. import ec
 from ..descriptor.descriptor import Descriptor
 from ..descriptor.base import DescriptorBase
@@ -7,7 +8,11 @@ from .networks import NETWORKS
 from .addresses import address
 from . import slip77
 from ..hashes import tagged_hash, sha256
-from ..misc import secp256k1
+
+if sys.implementation.name == "micropython":
+    import secp256k1
+else:
+    from ..util import secp256k1
 
 
 class LDescriptor(Descriptor):
