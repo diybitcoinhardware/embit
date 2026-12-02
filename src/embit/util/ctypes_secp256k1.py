@@ -281,6 +281,13 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     ]
     secp256k1.secp256k1_ecdsa_signature_serialize_der.restype = c_int
 
+    secp256k1.secp256k1_ecdsa_signature_normalize.argtypes = [
+        c_void_p,
+        c_char_p,
+        c_char_p,
+    ]
+    secp256k1.secp256k1_ecdsa_signature_normalize.restype = c_int
+
     secp256k1.secp256k1_ecdsa_sign.argtypes = [
         c_void_p,
         c_char_p,
@@ -309,11 +316,12 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,  # output
             c_char_p,  # point
             c_char_p,  # scalar
-            CFUNCTYPE,  # hashfp
+            c_void_p,  # hashfp
             c_void_p,  # data
         ]
         secp256k1.secp256k1_ecdh.restype = c_int
-    except Exception:  # noqa: S110
+    except AttributeError:
+        # the library was built without the ecdh module
         pass
 
     # extrakeys
@@ -332,7 +340,8 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,  # secret
         ]
         secp256k1.secp256k1_keypair_create.restype = c_int
-    except Exception:  # noqa: S110
+    except AttributeError:
+        # the library was built without the extrakeys module
         pass
 
     # schnorr sig
@@ -364,7 +373,8 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             POINTER(_SchnorrsigExtraparams),  # nonce function and its data
         ]
         secp256k1.secp256k1_schnorrsig_sign_custom.restype = c_int
-    except Exception:  # noqa: S110
+    except AttributeError:
+        # the library was built without the schnorrsig module
         pass
 
     # recoverable module
@@ -411,7 +421,8 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,
         ]
         secp256k1.secp256k1_ecdsa_recover.restype = c_int
-    except Exception:  # noqa: S110
+    except AttributeError:
+        # the library was built without the recovery module
         pass
 
     # zkp modules
@@ -589,7 +600,8 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         ]
         secp256k1.secp256k1_surjectionproof_parse.restype = c_int
 
-    except Exception:  # noqa: S110
+    except AttributeError:
+        # the library was built without the zkp modules
         pass
 
     secp256k1.ctx = secp256k1.secp256k1_context_create(flags)
@@ -845,7 +857,7 @@ def ecdh(pubkey, scalar, hashfn=None, data=None, context=_secp.ctx):
         res = _secp.secp256k1_ecdh(context, secret, pubkey, scalar, None, None)
     else:
 
-        def _hashfn(out, x, y):
+        def _hashfn(out, x, y, _data):
             x = ctypes.string_at(x, 32)
             y = ctypes.string_at(y, 32)
             try:
@@ -856,7 +868,7 @@ def ecdh(pubkey, scalar, hashfn=None, data=None, context=_secp.ctx):
             out.contents.value = res
             return 1
 
-        HASHFN = CFUNCTYPE(c_int, c_void_p, c_void_p, c_void_p)
+        HASHFN = CFUNCTYPE(c_int, c_void_p, c_void_p, c_void_p, c_void_p)
         res = _secp.secp256k1_ecdh(
             context, secret, pubkey, scalar, HASHFN(_hashfn), data
         )

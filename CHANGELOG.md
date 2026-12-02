@@ -124,6 +124,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Descriptor.from_string()` while continuing to accept descriptors without a checksum.
 - Require both dissatisfiable and unit properties for the left child of
   miniscript `andor` and `and_n` fragments.
+- The ctypes bindings declare the arguments of `libsecp256k1` functions as
+  the library does. On 32-bit ARM the Liquid range proof functions aborted
+  the interpreter, `ecdsa_recoverable_signature_serialize_compact` wrote the
+  recovery id past a one-byte buffer, and `ecdh` and
+  `ecdsa_signature_normalize` passed the context as a C `int`.
 
 ## [0.8.2] - 2026-08-08
 
