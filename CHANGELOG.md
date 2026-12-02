@@ -133,6 +133,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the interpreter, `ecdsa_recoverable_signature_serialize_compact` wrote the
   recovery id past a one-byte buffer, and `ecdh` and
   `ecdsa_signature_normalize` passed the context as a C `int`.
+- The ctypes `rangeproof_rewind` returned the same buffer for the value
+  blinding factor on every call, so each call overwrote the result of the
+  previous one.
 
 ## [0.8.2] - 2026-08-08
 

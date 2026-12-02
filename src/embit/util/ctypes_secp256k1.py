@@ -1151,7 +1151,7 @@ def rangeproof_rewind(
     msg = b"\x00" * message_length
     msglen = POINTER(c_size_t)(c_size_t(len(msg)))
 
-    vbf_out = b"\x00" * 32
+    vbf_out = bytes(32)
     value_out = pointer(c_uint64(0))
     min_value = pointer(c_uint64(0))
     max_value = pointer(c_uint64(0))
