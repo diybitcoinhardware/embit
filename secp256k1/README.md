@@ -18,7 +18,8 @@ should never reach an end user.
 | ------------------------------------- | ---------------------------------------------------------------------- |
 | macOS (Intel or Apple Silicon)        | **Native build** -- see below. Fast, no extra dependencies beyond Xcode CLT. |
 | Linux x86_64 (development)            | Native build, or the Docker container in [`../docker/`](../docker/) for a self-contained build environment. |
-| Linux ARM (Raspberry Pi, embedded)    | **Docker container** -- handles cross-compilation for `armv6l`, `armv7l`, `aarch64`. See [`../docker/README.md`](../docker/README.md). |
+| Linux ARM (Raspberry Pi, embedded)    | **Docker container** -- handles cross-compilation for `armv7l`, `aarch64`. See [`../docker/README.md`](../docker/README.md). |
+| Raspberry Pi Zero / Pi 1 (ARMv6)      | **Native build on the device** -- see below. The Docker container's toolchain cannot target ARMv6. |
 | Windows (.dll)                        | **Docker container** -- mingw cross-compile, see [`../docker/README.md`](../docker/README.md). |
 | Microcontroller (STM32, ESP32, etc.)  | **Built separately in the firmware project's own build environment.** See "Microcontroller targets" below. |
 
@@ -107,7 +108,7 @@ cp secp256k1/build/libsecp256k1_darwin_arm64.dylib \
 cp secp256k1/build/libsecp256k1_linux_x86_64.so \
    secp256k1/secp256k1-zkp/.libs/libsecp256k1.so
 
-# Raspberry Pi Zero (after a Docker cross-compile)
+# Raspberry Pi Zero (built on the device)
 cp secp256k1/build/libsecp256k1_linux_armv6l.so \
    secp256k1/secp256k1-zkp/.libs/libsecp256k1.so
 ```
@@ -133,7 +134,7 @@ puts it ahead of the system loader and avoids that.
 For ARM (Raspberry Pi, embedded) and Windows targets, use the Docker
 container at [`../docker/README.md`](../docker/README.md). It bundles all
 required cross-toolchains and exposes a single-command wrapper
-(`build.sh armv6l`, `build.sh windows`, etc.). See its
+(`build.sh armv7l`, `build.sh windows`, etc.). See its
 "Reproducibility properties" section for what's pinned.
 
 ## Microcontroller targets

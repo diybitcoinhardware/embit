@@ -18,7 +18,6 @@ honest summary of what is and isn't pinned today.
 | Target    | Use case                                            |
 | --------- | --------------------------------------------------- |
 | `amd64`   | Native Linux x86_64 build (CI, desktops, servers)   |
-| `armv6l`  | Raspberry Pi Zero                                   |
 | `armv7l`  | Raspberry Pi 2/3, armhf devices                     |
 | `aarch64` | arm64 Linux (Pi 4/5, embedded ARM)                  |
 | `windows` | Cross-compile to `.dll` via mingw-w64               |
@@ -27,6 +26,13 @@ honest summary of what is and isn't pinned today.
 a Mac (see below) is fast and only depends on Xcode Command Line Tools, which
 Mac developers already have -- the isolation gain from a Linux container
 isn't worth pulling in a third-party cross-toolchain.
+
+**ARMv6 (Raspberry Pi Zero and Pi 1) is not supported by this image either.**
+Debian's `armhf` cross-toolchain is built for ARMv7: the startup code and
+`libgcc` helpers it links into every library are Thumb-2 whatever `-march`
+says, and an ARMv6 CPU faults on them as soon as the library is loaded. Build
+natively on the device (see below), or with a toolchain whose runtime is built
+for ARMv6.
 
 ## Quick start (Linux / Windows targets)
 
@@ -45,10 +51,10 @@ docker run --rm \
     --user "$(id -u):$(id -g)" \
     -v "$PWD":/embit \
     -v "$PWD/.ccache":/ccache \
-    embit-libsecp armv6l
+    embit-libsecp armv7l
 ```
 
-The resulting file is `secp256k1/build/libsecp256k1_linux_armv6l.so`. The
+The resulting file is `secp256k1/build/libsecp256k1_linux_armv7l.so`. The
 container also automatically stages a copy at
 `secp256k1/secp256k1-zkp/.libs/libsecp256k1.so` (the path the `embit` ctypes
 loader checks first), so once the run completes `embit` will pick it up with
@@ -62,12 +68,14 @@ Re-mount `$PWD/.ccache` on subsequent runs to get fast incremental rebuilds
 across targets. The container also publishes a `ccache -s` summary at the end
 of every build.
 
-## macOS
+## macOS and ARMv6
 
-macOS isn't built inside this container -- build natively on the Mac with
-`cd secp256k1 && make`. See [`../secp256k1/README.md`](../secp256k1/README.md)
-for the full instructions (including where to drop the resulting `.dylib` so
-the loader finds it). CI exercises the macOS path on a `macos-latest` runner.
+Neither is built inside this container -- build natively on the Mac, or on
+the Raspberry Pi Zero / Pi 1 itself, with `cd secp256k1 && make`. See
+[`../secp256k1/README.md`](../secp256k1/README.md) for the full instructions
+(including where to drop the resulting library so the loader finds it). CI
+exercises the macOS path on a `macos-latest` runner; the ARMv6 path is not
+covered by CI.
 
 ## What happens if `libsecp256k1` isn't found
 
@@ -95,7 +103,7 @@ docker run --rm \
     --user "$(id -u):$(id -g)" \
     -v "$PWD":/embit \
     -v "$PWD/.ccache":/ccache \
-    embit-libsecp armv6l
+    embit-libsecp armv7l
 ```
 
 A `ccache -s` summary prints at the end of each build when `/ccache` is
@@ -111,7 +119,7 @@ inputs below.
 
 **Verified cross-host:** CI (`ubuntu-latest`, linux/amd64) and Apple Silicon
 (linux/amd64 via Docker Desktop QEMU emulation) produce byte-identical
-binaries for all five targets from the same inputs. The `FROM
+binaries for all four targets from the same inputs. The `FROM
 --platform=linux/amd64` directive in the Dockerfile is what pins host
 architecture for the build; without it, gcc-on-arm64 vs gcc-on-amd64
 embed slightly different metadata (BuildID, debug info) and the hashes
@@ -153,8 +161,8 @@ project's threat model ever expands, it's worth revisiting.
 
 ### Verifying your build matches CI
 
-Every CI run publishes a `SHA256SUMS` file covering the five reproducible
-targets (`amd64`, `armv6l`, `armv7l`, `aarch64`, `windows`). It's emitted
+Every CI run publishes a `SHA256SUMS` file covering the four reproducible
+targets (`amd64`, `armv7l`, `aarch64`, `windows`). It's emitted
 both as a workflow step-summary (visible at the top of the run page) and
 as a downloadable workflow artifact named `libsecp256k1-sha256sums`. The
 file's header records the embit commit, the `secp256k1-zkp` submodule

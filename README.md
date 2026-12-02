@@ -45,8 +45,9 @@ Build options:
   Fast and dependency-light; recommended for macOS and Linux x86_64
   development.
 - **Docker container** -- the self-contained cross-compile environment in
-  [`docker/`](./docker/README.md) covers ARMv6L (Pi Zero), ARMv7, aarch64,
-  and Windows. Recommended for any embedded ARM target or Windows build.
+  [`docker/`](./docker/README.md) covers ARMv7, aarch64, and Windows.
+  Recommended for those ARM targets and for Windows builds. ARMv6 (Pi Zero)
+  is built natively on the device.
   See the Docker README for an honest accounting of what is and isn't
   reproducible.
 
