@@ -17,7 +17,6 @@
 #
 # Targets:
 #   amd64        Native Linux x86_64 build
-#   armv6l       Cross-compile for Raspberry Pi Zero
 #   armv7l       Cross-compile for Raspberry Pi 2/3 / armhf
 #   aarch64      Cross-compile for arm64 (Pi 4/5, modern ARM Linux)
 #   windows      Cross-compile to .dll via mingw-w64
@@ -28,8 +27,9 @@
 #                invocation surfaces every broken target at once.
 #   --help       Show this message
 #
-# macOS targets are not supported by this container -- build natively on a
-# Mac with the existing secp256k1/Makefile. See docker/README.md.
+# macOS and ARMv6 (Raspberry Pi Zero / Pi 1) targets are not supported by
+# this container -- build natively on the device with the existing
+# secp256k1/Makefile. See docker/README.md.
 
 set -euo pipefail
 
@@ -53,7 +53,7 @@ shift || true
 # target, then exit non-zero at the end if anything failed.
 if [ "${TARGET}" = "all" ]; then
     rc=0
-    for t in amd64 armv6l armv7l aarch64 windows; do
+    for t in amd64 armv7l aarch64 windows; do
         echo ""
         echo "===== build.sh: ${t} ====="
         EMBIT_SKIP_STAGE=1 "$0" "${t}" "$@" || rc=$?
@@ -87,17 +87,14 @@ case "${TARGET}" in
         BUILT_NAME=libsecp256k1_linux_x86_64.so
         ;;
     armv6l|pi-zero|linux-armv6l)
-        # -marm forces ARM (not Thumb) instruction selection; ARMv6 Thumb-1
-        # does not support hard-float VFP, so without -marm gcc errors out
-        # with "sorry, unimplemented: Thumb-1 'hard-float' VFP ABI". This
-        # matches Raspbian's stock toolchain for Pi Zero hard-float builds.
-        MAKE_ARGS=(
-            PLATFORM=linux
-            ARCH=armv6l
-            "TOOLCHAIN_PREFIX=arm-linux-gnueabihf-"
-            "EXTRA_CFLAGS=-march=armv6 -mfpu=vfp -mfloat-abi=hard -marm"
-        )
-        BUILT_NAME=libsecp256k1_linux_armv6l.so
+        # Debian's armhf toolchain has no ARMv6 runtime: the startup code and
+        # libgcc helpers it links into the library are ARMv7 Thumb-2 whatever
+        # -march says, and an ARMv6 CPU faults on them when loading it.
+        echo "ERROR: ARMv6 targets (Raspberry Pi Zero / Pi 1) are not built inside this container:" >&2
+        echo "       its toolchain links ARMv7 startup code that an ARMv6 CPU cannot run." >&2
+        echo "       Build natively on the device: 'cd secp256k1 && make'." >&2
+        echo "       See docker/README.md for details." >&2
+        exit 1
         ;;
     armv7l|pi-2|linux-armv7l)
         MAKE_ARGS=(

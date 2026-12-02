@@ -178,7 +178,6 @@ jobs:
           set -e
           ls -la secp256k1/build/
           file secp256k1/build/libsecp256k1_linux_x86_64.so   | grep -i 'x86-64'
-          file secp256k1/build/libsecp256k1_linux_armv6l.so   | grep -i 'ARM' | grep -i 'EABI5'
           file secp256k1/build/libsecp256k1_linux_armv7l.so   | grep -i 'ARM' | grep -i 'EABI5'
           file secp256k1/build/libsecp256k1_linux_aarch64.so  | grep -i 'aarch64'
           file secp256k1/build/libsecp256k1_windows_amd64.dll | grep -i 'PE32+'
@@ -212,7 +211,6 @@ jobs:
             echo ""
             sha256sum \
               libsecp256k1_linux_x86_64.so \
-              libsecp256k1_linux_armv6l.so \
               libsecp256k1_linux_armv7l.so \
               libsecp256k1_linux_aarch64.so \
               libsecp256k1_windows_amd64.dll

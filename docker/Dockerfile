@@ -5,7 +5,6 @@
 #
 # Targets supported (Linux + Windows + ARM):
 #   - linux/amd64        (x86_64)
-#   - linux/arm/v6       (Pi Zero -- armv6l)
 #   - linux/arm/v7       (Pi 2/3 -- armv7l)
 #   - linux/arm64        (aarch64)
 #   - windows/amd64      (mingw cross to .dll)

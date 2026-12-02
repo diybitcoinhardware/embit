@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unsigned transaction reconstruction, and `PSBT_GLOBAL_TX_MODIFIABLE`
   updates on signing.
 - Add a pinned Docker build environment under `docker/` that builds
-  `libsecp256k1` for Linux (x86_64, armv6l, armv7l, aarch64) and Windows.
+  `libsecp256k1` for Linux (x86_64, armv7l, aarch64) and Windows.
 
 ### Changed
 
