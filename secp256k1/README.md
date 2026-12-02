@@ -93,9 +93,9 @@ Windows.** The Makefile writes its output to `secp256k1/build/`, but
 
 After building, copy or symlink the artifact into the `.libs/` path so the
 loader finds your zkp build first. (The Docker container's `build.sh`
-wrapper does this for you automatically. Native `make` does not -- you'll
-need to run the `cp` yourself.) Examples (substitute the actual filename for
-your platform):
+wrapper does this for `amd64` and `windows` builds. For ARM builds and native
+`make` you'll need to run the `cp` yourself, on the device the library is
+for.) Examples (substitute the actual filename for your platform):
 
 ```sh
 mkdir -p secp256k1/secp256k1-zkp/.libs
