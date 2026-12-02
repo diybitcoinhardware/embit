@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.6
 # Reproducible build environment for libsecp256k1 (the C library that the embit
 # ctypes backend wraps). Replaces shipped prebuilt binaries: consumers run this
 # container to compile their own .so/.dll for their target.
@@ -17,8 +18,6 @@
 #
 # This image is NOT invoked automatically by `pip install embit`. It is a
 # deliberate manual step. See docker/README.md.
-#
-# syntax=docker/dockerfile:1.6
 
 # --platform=linux/amd64 forces the image (and any docker run against it) to
 # the same host architecture CI uses. Without this, Docker Desktop on Apple
@@ -62,7 +61,10 @@ ARG DEBIAN_SNAPSHOT=20260601T000000Z
 # RUN layer. This adds transport-layer protection (metadata
 # confidentiality + an extra integrity check) without sacrificing the
 # snapshot-pinned reproducibility for ca-certificates itself.
-RUN echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}/ bookworm main"                   >  /etc/apt/sources.list && \
+# Remove Bookworm's default DEB822 sources file (/etc/apt/sources.list.d/debian.sources)
+# so live deb.debian.org doesn't remain active alongside snapshot.debian.org.
+RUN rm -f /etc/apt/sources.list.d/debian.sources && \
+    echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/${DEBIAN_SNAPSHOT}/ bookworm main"                   >  /etc/apt/sources.list && \
     echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/${DEBIAN_SNAPSHOT}/ bookworm-security main" >> /etc/apt/sources.list && \
     echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/10-snapshot && \
     echo 'Acquire::Retries "5";'              >> /etc/apt/apt.conf.d/10-snapshot && \
@@ -73,13 +75,8 @@ RUN echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/$
 
 RUN apt-get update \
     && apt-get install --no-install-recommends -y \
-        autoconf \
-        automake \
         build-essential \
-        ca-certificates \
         ccache \
-        file \
-        git \
         gcc-aarch64-linux-gnu \
         gcc-arm-linux-gnueabihf \
         gcc-mingw-w64-x86-64 \
@@ -87,9 +84,7 @@ RUN apt-get update \
         libc6-dev-amd64-cross \
         libc6-dev-arm64-cross \
         libc6-dev-armhf-cross \
-        libtool \
         make \
-        pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
 # Wire ccache symlinks for every cross toolchain. Debian's `ccache` package only

@@ -3,8 +3,8 @@
 # toolchain triple and CFLAGS for a named target.
 #
 # Source is fixed to secp256k1-zkp (the Blockstream fork) because Liquid
-# support requires its extra crypto modules (ECDH, generator, pedersen,
-# rangeproof, surjectionproof, schnorrsig). This can be swapped to
+# support requires its extra crypto modules (generator, pedersen,
+# rangeproof, surjectionproof). This can be swapped to
 # upstream bitcoin-core/secp256k1 in the future, once Liquid lives in a
 # separate external module that owns its own zkp build.
 #
@@ -21,10 +21,11 @@
 #   armv7l       Cross-compile for Raspberry Pi 2/3 / armhf
 #   aarch64      Cross-compile for arm64 (Pi 4/5, modern ARM Linux)
 #   windows      Cross-compile to .dll via mingw-w64
-#   all          Build every target above in sequence. Individual failures
-#                do not abort the run; the script exits non-zero at the end
-#                if any target failed, so a single invocation surfaces every
-#                broken target at once.
+#   all          Build every target above in sequence into secp256k1/build/
+#                without overwriting secp256k1/secp256k1-zkp/.libs/.
+#                Individual failures do not abort the run; the script exits
+#                non-zero at the end if any target failed, so a single
+#                invocation surfaces every broken target at once.
 #   --help       Show this message
 #
 # macOS targets are not supported by this container -- build natively on a
@@ -35,7 +36,7 @@ set -euo pipefail
 SECP_DIR="/embit/secp256k1"
 
 usage() {
-    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 if [ "$#" -lt 1 ] || [ "$1" = "--help" ] || [ "$1" = "-h" ]; then
@@ -55,7 +56,7 @@ if [ "${TARGET}" = "all" ]; then
     for t in amd64 armv6l armv7l aarch64 windows; do
         echo ""
         echo "===== build.sh: ${t} ====="
-        "$0" "${t}" "$@" || rc=$?
+        EMBIT_SKIP_STAGE=1 "$0" "${t}" "$@" || rc=$?
     done
     exit "${rc}"
 fi
@@ -150,25 +151,25 @@ make "${MAKE_ARGS[@]}" "$@"
 # keeps prior runs' outputs from racing for the staged slot (last-glob-win
 # is shell-alphabetical, not what the caller asked for) and ensures the
 # staged file matches what the caller actually requested.
-LIBS_DIR="${SECP_DIR}/secp256k1-zkp/.libs"
-mkdir -p "${LIBS_DIR}"
-
-case "${BUILT_NAME}" in
-    *.so)  STAGED_NAME=libsecp256k1.so ;;
-    *.dll) STAGED_NAME=libsecp256k1.dll ;;
-    *)
-        echo "ERROR: unexpected BUILT_NAME '${BUILT_NAME}' (no .so/.dll extension)" >&2
-        exit 1
-        ;;
-esac
-
 if [ ! -f "${SECP_DIR}/build/${BUILT_NAME}" ]; then
     echo "ERROR: expected build/${BUILT_NAME} not found after make. Did the build silently fail?" >&2
     exit 1
 fi
 
-cp "${SECP_DIR}/build/${BUILT_NAME}" "${LIBS_DIR}/${STAGED_NAME}"
-echo "Staged: ${SECP_DIR}/build/${BUILT_NAME} -> ${LIBS_DIR}/${STAGED_NAME}"
+if [ "${EMBIT_SKIP_STAGE:-0}" != "1" ]; then
+    case "${BUILT_NAME}" in
+        *.so)  STAGED_NAME=libsecp256k1.so ;;
+        *.dll) STAGED_NAME=libsecp256k1.dll ;;
+        *)
+            echo "ERROR: unexpected BUILT_NAME '${BUILT_NAME}' (no .so/.dll extension)" >&2
+            exit 1
+            ;;
+    esac
+    LIBS_DIR="${SECP_DIR}/secp256k1-zkp/.libs"
+    mkdir -p "${LIBS_DIR}"
+    cp "${SECP_DIR}/build/${BUILT_NAME}" "${LIBS_DIR}/${STAGED_NAME}"
+    echo "Staged: ${SECP_DIR}/build/${BUILT_NAME} -> ${LIBS_DIR}/${STAGED_NAME}"
+fi
 
 # Surface a brief summary of what was built and where.
 echo ""
