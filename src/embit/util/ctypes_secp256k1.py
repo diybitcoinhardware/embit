@@ -228,7 +228,12 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     secp256k1.secp256k1_ec_pubkey_create.argtypes = [c_void_p, c_void_p, c_char_p]
     secp256k1.secp256k1_ec_pubkey_create.restype = c_int
 
-    secp256k1.secp256k1_ec_pubkey_parse.argtypes = [c_void_p, c_char_p, c_char_p, c_int]
+    secp256k1.secp256k1_ec_pubkey_parse.argtypes = [
+        c_void_p,
+        c_char_p,
+        c_char_p,
+        c_size_t,
+    ]
     secp256k1.secp256k1_ec_pubkey_parse.restype = c_int
 
     secp256k1.secp256k1_ec_pubkey_serialize.argtypes = [
@@ -264,7 +269,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         c_void_p,
         c_char_p,
         c_char_p,
-        c_uint,
+        c_size_t,
     ]
     secp256k1.secp256k1_ecdsa_signature_parse_der.restype = c_int
 
@@ -385,7 +390,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         secp256k1.secp256k1_ecdsa_recoverable_signature_serialize_compact.argtypes = [
             c_void_p,
             c_char_p,
-            c_char_p,
+            POINTER(c_int),
             c_char_p,
         ]
         secp256k1.secp256k1_ecdsa_recoverable_signature_serialize_compact.restype = (
@@ -482,15 +487,15 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,  # vbf out
             POINTER(c_uint64),  # value out
             c_char_p,  # message out
-            POINTER(c_uint64),  # msg out len
+            POINTER(c_size_t),  # msg out len
             c_char_p,  # nonce
             POINTER(c_uint64),  # min value
             POINTER(c_uint64),  # max value
             c_char_p,  # pedersen commitment
             c_char_p,  # range proof
-            c_uint64,  # proof len
+            c_size_t,  # proof len
             c_char_p,  # extra commitment (scriptpubkey)
-            c_uint64,  # extra len
+            c_size_t,  # extra len
             c_char_p,  # generator
         ]
         secp256k1.secp256k1_rangeproof_rewind.restype = c_int
@@ -501,9 +506,9 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             POINTER(c_uint64),  # max value
             c_char_p,  # pedersen commitment
             c_char_p,  # proof
-            c_uint64,  # proof len
+            c_size_t,  # proof len
             c_char_p,  # extra
-            c_uint64,  # extra len
+            c_size_t,  # extra len
             c_char_p,  # generator
         ]
         secp256k1.secp256k1_rangeproof_verify.restype = c_int
@@ -511,7 +516,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         secp256k1.secp256k1_rangeproof_sign.argtypes = [
             c_void_p,  # ctx
             c_char_p,  # proof
-            POINTER(c_uint64),  # plen
+            POINTER(c_size_t),  # plen
             c_uint64,  # min_value
             c_char_p,  # commit
             c_char_p,  # blind
@@ -520,9 +525,9 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_int,  # min_bits
             c_uint64,  # value
             c_char_p,  # message
-            c_uint64,  # msg_len
+            c_size_t,  # msg_len
             c_char_p,  # extra_commit
-            c_uint64,  # extra_commit_len
+            c_size_t,  # extra_commit_len
             c_char_p,  # gen
         ]
         secp256k1.secp256k1_rangeproof_sign.restype = c_int
@@ -949,13 +954,13 @@ def ecdsa_recoverable_signature_serialize_compact(sig, context=_secp.ctx):
     if len(sig) != 65:
         raise ValueError("Recoverable signature should be 65 bytes long")
     ser = bytes(64)
-    idx = bytes(1)
+    idx = c_int(0)
     r = _secp.secp256k1_ecdsa_recoverable_signature_serialize_compact(
-        context, ser, idx, sig
+        context, ser, byref(idx), sig
     )
     if r == 0:
-        raise ValueError("Failed serializing der signature")
-    return ser, idx[0]
+        raise ValueError("Failed serializing compact signature")
+    return ser, idx.value
 
 
 @locked
@@ -1132,7 +1137,7 @@ def rangeproof_rewind(
     pointer = POINTER(c_uint64)
 
     msg = b"\x00" * message_length
-    msglen = pointer(c_uint64(len(msg)))
+    msglen = POINTER(c_size_t)(c_size_t(len(msg)))
 
     vbf_out = b"\x00" * 32
     value_out = pointer(c_uint64(0))
@@ -1221,8 +1226,7 @@ def rangeproof_sign(
     if len(vbf) != 32:
         raise ValueError("Value blinding factor should be 32 bytes long")
     proof = bytes(5134)
-    pointer = POINTER(c_uint64)
-    prooflen = pointer(c_uint64(len(proof)))
+    prooflen = POINTER(c_size_t)(c_size_t(len(proof)))
     res = _secp.secp256k1_rangeproof_sign(
         context,
         proof,
