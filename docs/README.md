@@ -2,7 +2,7 @@
 
 `embit` is a bitcoin library designed to run either with CPython 3.10+ on a PC or with [MicroPython](https://micropython.org/) on embedded devices.
 
-For cryptography, `embit` uses [libsecp256k1](https://github.com/bitcoin-core/secp256k1) through optional ctypes bindings when available, otherwise it uses the pure-Python fallback implementation.
+For cryptography, `embit` uses [libsecp256k1](https://github.com/bitcoin-core/secp256k1): through ctypes bindings on CPython, where the library is required, and through a native module on MicroPython.
 On CPython, ctypes lookup order is local `secp256k1/secp256k1-zkp/.libs`, then system `libsecp256k1`, then system `secp256k1`, then `src/embit/util/prebuilt` (compatibility-only; no shipped binaries).
 
 ## Supported features:

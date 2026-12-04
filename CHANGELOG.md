@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   validation and serialization of the v2 global, input and output fields,
   unsigned transaction reconstruction, and `PSBT_GLOBAL_TX_MODIFIABLE`
   updates on signing.
+- Add a pinned Docker build environment under `docker/` that builds
+  `libsecp256k1` for Linux (x86_64, armv7l, aarch64) and Windows.
 
 ### Changed
 
@@ -30,6 +32,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `write_to()` as before, but are no longer repeated in the stream.
 - Validate the BIP32 seed length in `HDKey.from_seed()`, accepting 16 to 64 bytes
   and raising `HDError` for other lengths.
+- Update the `secp256k1-zkp` submodule from a July 2021 commit to `a2c9ab39`
+  (2026-11-20) and adapt the ctypes bindings to its API. A library built from
+  the previous pin is refused at import time and must be rebuilt. A current
+  system `libsecp256k1` now works for everything but Liquid.
+- `secp256k1/Makefile` builds only the modules `embit` binds, with the
+  smallest precomputed tables. `ECMULT_WINDOW_SIZE`, `COMB_BLOCKS`,
+  `COMB_TEETH`, `OPT` and `EXTRA_CFLAGS` can be set on the `make` command line.
+- `PrivateKey.schnorr_sign()` signs with an all-zero BIP-340 auxiliary value
+  on every backend. Taproot signatures differ from the ones earlier versions
+  made for the same key and message; they remain valid and deterministic.
+
+### Removed
+
+- Remove the pure-Python secp256k1 fallback (`embit.util.py_secp256k1` and
+  `embit.util.key`). On CPython `libsecp256k1` is required: importing
+  `embit.util.secp256k1` (or any module that depends on it) raises
+  `embit.util.secp256k1.Libsecp256k1NotAvailable` when it cannot be loaded.
+  Modules that do not use it, such as `embit.bip39` and `embit.bech32`, import
+  without the library.
+- `embit.misc` no longer provides `secp256k1` on CPython; use
+  `from embit.util import secp256k1`.
+- Remove `musig_pubkey_combine` from the ctypes bindings; current
+  `secp256k1-zkp` no longer has that API.
 
 ### Fixed
 
@@ -103,6 +128,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Descriptor.from_string()` while continuing to accept descriptors without a checksum.
 - Require both dissatisfiable and unit properties for the left child of
   miniscript `andor` and `and_n` fragments.
+- The ctypes bindings declare the arguments of `libsecp256k1` functions as
+  the library does. On 32-bit ARM the Liquid range proof functions aborted
+  the interpreter, `ecdsa_recoverable_signature_serialize_compact` wrote the
+  recovery id past a one-byte buffer, and `ecdh` and
+  `ecdsa_signature_normalize` passed the context as a C `int`.
+- The ctypes `rangeproof_rewind` returned the same buffer for the value
+  blinding factor on every call, so each call overwrote the result of the
+  previous one.
 
 ## [0.8.2] - 2026-08-08
 

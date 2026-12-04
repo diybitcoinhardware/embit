@@ -1,4 +1,3 @@
-import sys
 import io
 from .. import compact
 from ..script import Script, Witness
@@ -8,10 +7,7 @@ from ..transaction import _read_exact
 from ..base import EmbitBase
 import hashlib
 
-if sys.implementation.name == "micropython":
-    import secp256k1
-else:
-    from ..util import secp256k1
+from ..ec import secp256k1
 
 
 class LSIGHASH(SIGHASH):

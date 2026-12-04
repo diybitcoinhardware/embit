@@ -125,12 +125,50 @@ def _iter_resolved_library_candidates():
         yield resolved
 
 
+def _has_symbol(lib, name):
+    try:
+        getattr(lib, name)
+        return True
+    except AttributeError:
+        return False
+
+
+def _is_outdated(lib):
+    """Older builds either lack the secp256k1_ec_seckey_* names bound below,
+    or (before v0.2.0) export schnorrsig functions under the bound names with
+    other arguments, where calling them would corrupt memory."""
+    if not all(
+        _has_symbol(lib, symbol)
+        for symbol in (
+            "secp256k1_ec_seckey_negate",
+            "secp256k1_ec_seckey_tweak_add",
+            "secp256k1_ec_seckey_tweak_mul",
+        )
+    ):
+        return True
+    return _has_symbol(lib, "secp256k1_schnorrsig_verify") and not _has_symbol(
+        lib, "secp256k1_schnorrsig_sign32"
+    )
+
+
+class _SchnorrsigExtraparams(ctypes.Structure):
+    _fields_ = [
+        ("magic", ctypes.c_ubyte * 4),
+        ("noncefp", c_void_p),
+        ("ndata", c_void_p),
+    ]
+
+
+_SCHNORRSIG_EXTRAPARAMS_MAGIC = (0xDA, 0x6F, 0xB3, 0x8C)
+
+
 @locked
 def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     preferred_symbols = (
         "secp256k1_ecdh",
         "secp256k1_xonly_pubkey_from_pubkey",
         "secp256k1_keypair_create",
+        "secp256k1_schnorrsig_sign32",
         "secp256k1_ecdsa_sign_recoverable",
         "secp256k1_generator_generate_blinded",
         "secp256k1_pedersen_commitment_parse",
@@ -140,19 +178,17 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
 
     fallback = None
     secp256k1 = None
+    outdated = []
 
     for candidate in _iter_resolved_library_candidates():
         try:
             loaded = ctypes.cdll.LoadLibrary(candidate)
         except OSError:
             continue
-        has_preferred = True
-        for symbol in preferred_symbols:
-            try:
-                getattr(loaded, symbol)
-            except AttributeError:
-                has_preferred = False
-                break
+        if _is_outdated(loaded):
+            outdated.append(candidate)
+            continue
+        has_preferred = all(_has_symbol(loaded, symbol) for symbol in preferred_symbols)
         if has_preferred:
             secp256k1 = loaded
             break
@@ -163,9 +199,10 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         secp256k1 = fallback
 
     if secp256k1 is None:
-        raise RuntimeError(
-            "Can't find libsecp256k1 library. Make sure to compile and install it."
-        )
+        msg = "Can't find libsecp256k1 library. Make sure to compile and install it."
+        if outdated:
+            msg += " Skipped outdated builds, rebuild them: %s" % ", ".join(outdated)
+        raise RuntimeError(msg)
 
     secp256k1.secp256k1_context_create.argtypes = [c_uint]
     secp256k1.secp256k1_context_create.restype = c_void_p
@@ -176,22 +213,27 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
     secp256k1.secp256k1_ec_seckey_verify.argtypes = [c_void_p, c_char_p]
     secp256k1.secp256k1_ec_seckey_verify.restype = c_int
 
-    secp256k1.secp256k1_ec_privkey_negate.argtypes = [c_void_p, c_char_p]
-    secp256k1.secp256k1_ec_privkey_negate.restype = c_int
+    secp256k1.secp256k1_ec_seckey_negate.argtypes = [c_void_p, c_char_p]
+    secp256k1.secp256k1_ec_seckey_negate.restype = c_int
 
     secp256k1.secp256k1_ec_pubkey_negate.argtypes = [c_void_p, c_char_p]
     secp256k1.secp256k1_ec_pubkey_negate.restype = c_int
 
-    secp256k1.secp256k1_ec_privkey_tweak_add.argtypes = [c_void_p, c_char_p, c_char_p]
-    secp256k1.secp256k1_ec_privkey_tweak_add.restype = c_int
+    secp256k1.secp256k1_ec_seckey_tweak_add.argtypes = [c_void_p, c_char_p, c_char_p]
+    secp256k1.secp256k1_ec_seckey_tweak_add.restype = c_int
 
-    secp256k1.secp256k1_ec_privkey_tweak_mul.argtypes = [c_void_p, c_char_p, c_char_p]
-    secp256k1.secp256k1_ec_privkey_tweak_mul.restype = c_int
+    secp256k1.secp256k1_ec_seckey_tweak_mul.argtypes = [c_void_p, c_char_p, c_char_p]
+    secp256k1.secp256k1_ec_seckey_tweak_mul.restype = c_int
 
     secp256k1.secp256k1_ec_pubkey_create.argtypes = [c_void_p, c_void_p, c_char_p]
     secp256k1.secp256k1_ec_pubkey_create.restype = c_int
 
-    secp256k1.secp256k1_ec_pubkey_parse.argtypes = [c_void_p, c_char_p, c_char_p, c_int]
+    secp256k1.secp256k1_ec_pubkey_parse.argtypes = [
+        c_void_p,
+        c_char_p,
+        c_char_p,
+        c_size_t,
+    ]
     secp256k1.secp256k1_ec_pubkey_parse.restype = c_int
 
     secp256k1.secp256k1_ec_pubkey_serialize.argtypes = [
@@ -227,7 +269,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         c_void_p,
         c_char_p,
         c_char_p,
-        c_uint,
+        c_size_t,
     ]
     secp256k1.secp256k1_ecdsa_signature_parse_der.restype = c_int
 
@@ -238,6 +280,13 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         c_char_p,
     ]
     secp256k1.secp256k1_ecdsa_signature_serialize_der.restype = c_int
+
+    secp256k1.secp256k1_ecdsa_signature_normalize.argtypes = [
+        c_void_p,
+        c_char_p,
+        c_char_p,
+    ]
+    secp256k1.secp256k1_ecdsa_signature_normalize.restype = c_int
 
     secp256k1.secp256k1_ecdsa_sign.argtypes = [
         c_void_p,
@@ -267,14 +316,15 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,  # output
             c_char_p,  # point
             c_char_p,  # scalar
-            CFUNCTYPE,  # hashfp
+            c_void_p,  # hashfp
             c_void_p,  # data
         ]
         secp256k1.secp256k1_ecdh.restype = c_int
-    except Exception:  # noqa: S110
+    except AttributeError:
+        # the library was built without the ecdh module
         pass
 
-    # schnorr sig
+    # extrakeys
     try:
         secp256k1.secp256k1_xonly_pubkey_from_pubkey.argtypes = [
             c_void_p,  # ctx
@@ -284,31 +334,47 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         ]
         secp256k1.secp256k1_xonly_pubkey_from_pubkey.restype = c_int
 
-        secp256k1.secp256k1_schnorrsig_verify.argtypes = [
-            c_void_p,  # ctx
-            c_char_p,  # sig
-            c_char_p,  # msg
-            c_char_p,  # pubkey
-        ]
-        secp256k1.secp256k1_schnorrsig_verify.restype = c_int
-
-        secp256k1.secp256k1_schnorrsig_sign.argtypes = [
-            c_void_p,  # ctx
-            c_char_p,  # sig
-            c_char_p,  # msg
-            c_char_p,  # keypair
-            c_void_p,  # nonce_function
-            c_char_p,  # extra data
-        ]
-        secp256k1.secp256k1_schnorrsig_sign.restype = c_int
-
         secp256k1.secp256k1_keypair_create.argtypes = [
             c_void_p,  # ctx
             c_char_p,  # keypair
             c_char_p,  # secret
         ]
         secp256k1.secp256k1_keypair_create.restype = c_int
-    except Exception:  # noqa: S110
+    except AttributeError:
+        # the library was built without the extrakeys module
+        pass
+
+    # schnorr sig
+    try:
+        secp256k1.secp256k1_schnorrsig_verify.argtypes = [
+            c_void_p,  # ctx
+            c_char_p,  # sig
+            c_char_p,  # msg
+            c_size_t,  # msg len
+            c_char_p,  # pubkey
+        ]
+        secp256k1.secp256k1_schnorrsig_verify.restype = c_int
+
+        secp256k1.secp256k1_schnorrsig_sign32.argtypes = [
+            c_void_p,  # ctx
+            c_char_p,  # sig
+            c_char_p,  # msg
+            c_char_p,  # keypair
+            c_char_p,  # aux rand
+        ]
+        secp256k1.secp256k1_schnorrsig_sign32.restype = c_int
+
+        secp256k1.secp256k1_schnorrsig_sign_custom.argtypes = [
+            c_void_p,  # ctx
+            c_char_p,  # sig
+            c_char_p,  # msg
+            c_size_t,  # msg len
+            c_char_p,  # keypair
+            POINTER(_SchnorrsigExtraparams),  # nonce function and its data
+        ]
+        secp256k1.secp256k1_schnorrsig_sign_custom.restype = c_int
+    except AttributeError:
+        # the library was built without the schnorrsig module
         pass
 
     # recoverable module
@@ -334,7 +400,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         secp256k1.secp256k1_ecdsa_recoverable_signature_serialize_compact.argtypes = [
             c_void_p,
             c_char_p,
-            c_char_p,
+            POINTER(c_int),
             c_char_p,
         ]
         secp256k1.secp256k1_ecdsa_recoverable_signature_serialize_compact.restype = (
@@ -355,7 +421,8 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,
         ]
         secp256k1.secp256k1_ecdsa_recover.restype = c_int
-    except Exception:  # noqa: S110
+    except AttributeError:
+        # the library was built without the recovery module
         pass
 
     # zkp modules
@@ -431,15 +498,15 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_char_p,  # vbf out
             POINTER(c_uint64),  # value out
             c_char_p,  # message out
-            POINTER(c_uint64),  # msg out len
+            POINTER(c_size_t),  # msg out len
             c_char_p,  # nonce
             POINTER(c_uint64),  # min value
             POINTER(c_uint64),  # max value
             c_char_p,  # pedersen commitment
             c_char_p,  # range proof
-            c_uint64,  # proof len
+            c_size_t,  # proof len
             c_char_p,  # extra commitment (scriptpubkey)
-            c_uint64,  # extra len
+            c_size_t,  # extra len
             c_char_p,  # generator
         ]
         secp256k1.secp256k1_rangeproof_rewind.restype = c_int
@@ -450,9 +517,9 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             POINTER(c_uint64),  # max value
             c_char_p,  # pedersen commitment
             c_char_p,  # proof
-            c_uint64,  # proof len
+            c_size_t,  # proof len
             c_char_p,  # extra
-            c_uint64,  # extra len
+            c_size_t,  # extra len
             c_char_p,  # generator
         ]
         secp256k1.secp256k1_rangeproof_verify.restype = c_int
@@ -460,7 +527,7 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         secp256k1.secp256k1_rangeproof_sign.argtypes = [
             c_void_p,  # ctx
             c_char_p,  # proof
-            POINTER(c_uint64),  # plen
+            POINTER(c_size_t),  # plen
             c_uint64,  # min_value
             c_char_p,  # commit
             c_char_p,  # blind
@@ -469,23 +536,12 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
             c_int,  # min_bits
             c_uint64,  # value
             c_char_p,  # message
-            c_uint64,  # msg_len
+            c_size_t,  # msg_len
             c_char_p,  # extra_commit
-            c_uint64,  # extra_commit_len
+            c_size_t,  # extra_commit_len
             c_char_p,  # gen
         ]
         secp256k1.secp256k1_rangeproof_sign.restype = c_int
-
-        # musig
-        secp256k1.secp256k1_musig_pubkey_combine.argtypes = [
-            c_void_p,
-            c_void_p,
-            c_char_p,
-            c_void_p,
-            c_void_p,
-            c_size_t,
-        ]
-        secp256k1.secp256k1_musig_pubkey_combine.restype = c_int
 
         # surjection proofs
         secp256k1.secp256k1_surjectionproof_initialize.argtypes = [
@@ -544,7 +600,8 @@ def _init(flags=(CONTEXT_SIGN | CONTEXT_VERIFY)):
         ]
         secp256k1.secp256k1_surjectionproof_parse.restype = c_int
 
-    except Exception:  # noqa: S110
+    except AttributeError:
+        # the library was built without the zkp modules
         pass
 
     secp256k1.ctx = secp256k1.secp256k1_context_create(flags)
@@ -701,7 +758,7 @@ def ec_privkey_negate(secret, context=_secp.ctx):
     if len(secret) != 32:
         raise ValueError("Secret should be 32 bytes long")
     b = _copy(secret)
-    _secp.secp256k1_ec_privkey_negate(context, b)
+    _secp.secp256k1_ec_seckey_negate(context, b)
     return b
 
 
@@ -720,7 +777,7 @@ def ec_pubkey_negate(pubkey, context=_secp.ctx):
 def ec_privkey_tweak_add(secret, tweak, context=_secp.ctx):
     if len(secret) != 32 or len(tweak) != 32:
         raise ValueError("Secret and tweak should both be 32 bytes long")
-    if _secp.secp256k1_ec_privkey_tweak_add(context, secret, tweak) == 0:
+    if _secp.secp256k1_ec_seckey_tweak_add(context, secret, tweak) == 0:
         raise ValueError("Failed to tweak the secret")
     return None
 
@@ -743,7 +800,7 @@ def ec_privkey_add(secret, tweak, context=_secp.ctx):
     # ugly copy that works in mpy and py
     s = _copy(secret)
     t = _copy(tweak)
-    if _secp.secp256k1_ec_privkey_tweak_add(context, s, t) == 0:
+    if _secp.secp256k1_ec_seckey_tweak_add(context, s, t) == 0:
         raise ValueError("Failed to tweak the secret")
     return s
 
@@ -764,7 +821,7 @@ def ec_pubkey_add(pub, tweak, context=_secp.ctx):
 def ec_privkey_tweak_mul(secret, tweak, context=_secp.ctx):
     if len(secret) != 32 or len(tweak) != 32:
         raise ValueError("Secret and tweak should both be 32 bytes long")
-    if _secp.secp256k1_ec_privkey_tweak_mul(context, secret, tweak) == 0:
+    if _secp.secp256k1_ec_seckey_tweak_mul(context, secret, tweak) == 0:
         raise ValueError("Failed to tweak the secret")
 
 
@@ -800,7 +857,7 @@ def ecdh(pubkey, scalar, hashfn=None, data=None, context=_secp.ctx):
         res = _secp.secp256k1_ecdh(context, secret, pubkey, scalar, None, None)
     else:
 
-        def _hashfn(out, x, y):
+        def _hashfn(out, x, y, _data):
             x = ctypes.string_at(x, 32)
             y = ctypes.string_at(y, 32)
             try:
@@ -811,7 +868,7 @@ def ecdh(pubkey, scalar, hashfn=None, data=None, context=_secp.ctx):
             out.contents.value = res
             return 1
 
-        HASHFN = CFUNCTYPE(c_int, c_void_p, c_void_p, c_void_p)
+        HASHFN = CFUNCTYPE(c_int, c_void_p, c_void_p, c_void_p, c_void_p)
         res = _secp.secp256k1_ecdh(
             context, secret, pubkey, scalar, HASHFN(_hashfn), data
         )
@@ -842,7 +899,7 @@ def schnorrsig_verify(sig, msg, pubkey, context=_secp.ctx):
         raise ValueError("Message should be 32 bytes long")
     if len(pubkey) != 64:
         raise ValueError("Public key should be 64 bytes long")
-    res = _secp.secp256k1_schnorrsig_verify(context, sig, msg, pubkey)
+    res = _secp.secp256k1_schnorrsig_verify(context, sig, msg, len(msg), pubkey)
     return bool(res)
 
 
@@ -869,9 +926,22 @@ def schnorrsig_sign(
         if len(keypair) != 96:
             raise ValueError("Keypair should be 96 bytes long")
         sig = bytes(64)
-        r = _secp.secp256k1_schnorrsig_sign(
-            context, sig, msg, keypair, nonce_function, extra_data
-        )
+        if nonce_function is None:
+            # extra_data is the BIP-340 aux_rand
+            if extra_data is not None and len(extra_data) != 32:
+                raise ValueError("Extra data should be 32 bytes long")
+            r = _secp.secp256k1_schnorrsig_sign32(
+                context, sig, msg, keypair, extra_data
+            )
+        else:
+            params = _SchnorrsigExtraparams(
+                _SCHNORRSIG_EXTRAPARAMS_MAGIC,
+                cast(nonce_function, c_void_p),
+                cast(c_char_p(extra_data), c_void_p),
+            )
+            r = _secp.secp256k1_schnorrsig_sign_custom(
+                context, sig, msg, len(msg), keypair, byref(params)
+            )
         if r == 0:
             raise ValueError("Failed to sign")
         return sig
@@ -896,13 +966,13 @@ def ecdsa_recoverable_signature_serialize_compact(sig, context=_secp.ctx):
     if len(sig) != 65:
         raise ValueError("Recoverable signature should be 65 bytes long")
     ser = bytes(64)
-    idx = bytes(1)
+    idx = c_int(0)
     r = _secp.secp256k1_ecdsa_recoverable_signature_serialize_compact(
-        context, ser, idx, sig
+        context, ser, byref(idx), sig
     )
     if r == 0:
-        raise ValueError("Failed serializing der signature")
-    return ser, idx[0]
+        raise ValueError("Failed serializing compact signature")
+    return ser, idx.value
 
 
 @locked
@@ -1079,9 +1149,9 @@ def rangeproof_rewind(
     pointer = POINTER(c_uint64)
 
     msg = b"\x00" * message_length
-    msglen = pointer(c_uint64(len(msg)))
+    msglen = POINTER(c_size_t)(c_size_t(len(msg)))
 
-    vbf_out = b"\x00" * 32
+    vbf_out = bytes(32)
     value_out = pointer(c_uint64(0))
     min_value = pointer(c_uint64(0))
     max_value = pointer(c_uint64(0))
@@ -1168,8 +1238,7 @@ def rangeproof_sign(
     if len(vbf) != 32:
         raise ValueError("Value blinding factor should be 32 bytes long")
     proof = bytes(5134)
-    pointer = POINTER(c_uint64)
-    prooflen = pointer(c_uint64(len(proof)))
+    prooflen = POINTER(c_size_t)(c_size_t(len(proof)))
     res = _secp.secp256k1_rangeproof_sign(
         context,
         proof,
@@ -1190,19 +1259,6 @@ def rangeproof_sign(
     if res != 1:
         raise RuntimeError("Failed to generate the proof")
     return bytes(proof[: prooflen.contents.value])
-
-
-@locked
-def musig_pubkey_combine(*args, context=_secp.ctx):
-    pub = bytes(64)
-    # TODO: strange that behaviour is different from pubkey_combine...
-    pubkeys = b"".join(args)  # (c_char_p * len(args))(*args)
-    res = _secp.secp256k1_musig_pubkey_combine(
-        context, None, pub, None, pubkeys, len(args)
-    )
-    if res == 0:
-        raise ValueError("Failed to combine pubkeys")
-    return pub
 
 
 # surjection proof

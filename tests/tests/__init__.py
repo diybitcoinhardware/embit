@@ -26,7 +26,7 @@ from .test_taproot import *
 from .test_taptree import *
 
 if sys.implementation.name != "micropython":
-    from .test_bindings import *
+    from .bindings import *
     from .test_ecdh import *
     from .test_psbtV2 import *
     from .test_ripemd160 import *
