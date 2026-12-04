@@ -38,10 +38,10 @@ class Descriptor(DescriptorBase):
             if len(branches) > 1:
                 raise DescriptorError("All branches should have the same length")
         self.sh = sh
-        self.wsh = wsh
+        self.wsh = bool(wsh and miniscript is not None)
         self.key = key
         self.miniscript = miniscript
-        self.wpkh = wpkh
+        self.wpkh = bool(wpkh and key is not None and not taproot)
         self.taproot = taproot
         self.taptree = taptree or TapTree()
         # BIP 382 and BIP 386: segwit v0 and tr() only accept compressed
@@ -102,7 +102,7 @@ class Descriptor(DescriptorBase):
 
     @property
     def is_wrapped(self):
-        return self.sh and self.is_segwit
+        return bool(self.sh and self.is_segwit)
 
     @property
     def is_legacy(self):
@@ -110,9 +110,7 @@ class Descriptor(DescriptorBase):
 
     @property
     def is_segwit(self):
-        return (
-            (self.wsh and self.miniscript) or (self.wpkh and self.key) or self.taproot
-        )
+        return bool(self.wsh or self.wpkh or self.taproot)
 
     @property
     def is_pkh(self):
@@ -136,14 +134,17 @@ class Descriptor(DescriptorBase):
         if self.is_taproot:
             return "p2tr"
         if self.sh:
+            if self.wpkh:
+                return "p2sh-p2wpkh"
+            if self.wsh:
+                return "p2sh-p2wsh"
             return "p2sh"
-        if self.is_pkh:
-            if self.is_legacy:
-                return "p2pkh"
-            if self.is_segwit:
-                return "p2wpkh"
-        else:
+        if self.wsh:
             return "p2wsh"
+        if self.wpkh:
+            return "p2wpkh"
+        if self.key:
+            return "p2pkh"
 
     @property
     def brief_policy(self):
@@ -217,8 +218,11 @@ class Descriptor(DescriptorBase):
         # we can't check if we don't know script_pubkey
         if psbt_scope.script_pubkey is None:
             return False
-        # quick check of script_pubkey type
-        if psbt_scope.script_pubkey.script_type() != self.scriptpubkey_type():
+        # `Script.script_type()` only sees "p2sh" for nested segwit, so map ours
+        # to "p2sh" for this quick check; comparing the derived scriptPubKey below
+        # tells sh(), sh(wpkh()) and sh(wsh()) apart
+        expected = "p2sh" if self.sh else self.scriptpubkey_type()
+        if psbt_scope.script_pubkey.script_type() != expected:
             return False
         for pub, der in psbt_scope.bip32_derivations.items():
             # check of the fingerprints
@@ -253,7 +257,7 @@ class Descriptor(DescriptorBase):
         return None
 
     def witness_script(self):
-        if self.wsh and self.miniscript is not None:
+        if self.wsh:
             return script.Script(self.miniscript.compile())
 
     def redeem_script(self):
@@ -264,8 +268,9 @@ class Descriptor(DescriptorBase):
                 return script.Script(self.miniscript.compile())
             else:
                 return script.p2wsh(script.Script(self.miniscript.compile()))
-        else:
+        if self.wpkh:
             return script.p2wpkh(self.key)
+        return script.p2pkh(self.key)
 
     def script_pubkey(self):
         # covers sh-wpkh, sh and sh-wsh
