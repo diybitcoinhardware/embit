@@ -10,6 +10,8 @@
 # setup-time failure -- a deployment without libsecp256k1 is broken, not a
 # soft runtime condition to detect.
 
+import sys
+
 
 class Libsecp256k1NotAvailable(ImportError):
     """Raised at import time when libsecp256k1 bindings cannot be loaded.
@@ -36,58 +38,29 @@ class Libsecp256k1NotAvailable(ImportError):
         super().__init__(message if message is not None else self.MESSAGE)
 
 
-try:
-    # MicroPython discriminator: this import raises ImportError on CPython.
-    # Without it, ``from secp256k1 import *`` could resolve to the repo-local
-    # ``secp256k1/`` directory as an implicit namespace package on CPython
-    # and silently succeed with an empty namespace.
-    from micropython import const  # noqa: F401
-
+if sys.implementation.name == "micropython":
     try:
         from secp256k1 import *
-    except Exception as _mp_exc:
-        raise Libsecp256k1NotAvailable() from _mp_exc
-except Libsecp256k1NotAvailable:
-    # Re-raise so the outer ImportError clause below doesn't swallow it.
-    raise
-except ImportError:
-    # CPython branch: ``from micropython import const`` raised ImportError,
-    # confirming we're not on MicroPython. Only catch ImportError here so
-    # unrelated runtime errors from a MicroPython environment surface as
-    # themselves instead of being misrouted to the CPython loader.
+    except Exception as _exc:
+        raise Libsecp256k1NotAvailable() from _exc
+else:
     try:
         from . import ctypes_secp256k1 as _ctypes_secp256k1
         from .ctypes_secp256k1 import *
-    except Exception as _cp_exc:
-        raise Libsecp256k1NotAvailable() from _cp_exc
+    except Exception as _exc:
+        raise Libsecp256k1NotAvailable() from _exc
 
     _secp = _ctypes_secp256k1._secp
 
-    # Symbols that may not be present in every libsecp build. We drop the
-    # corresponding wrapper from globals() when the underlying C symbol is
-    # missing, so capability-dependent tests skip via
-    # ``hasattr(secp256k1, name)`` instead of erroring at call time.
-
-    def _has_ctypes_symbol(symbol_name):
-        try:
-            getattr(_secp, symbol_name)
-            return True
-        except AttributeError:
-            return False
-
-    # Optional modules in upstream `bitcoin-core/secp256k1`. A maintainer
-    # can compile these in or out via libsecp's ``--enable-module-*``
-    # configure flags. Always present in zkp.
-    _UPSTREAM_OPTIONAL_MODULE_SYMBOLS = {
-        # --enable-module-ecdh
+    # Functions whose C symbol the loaded library lacks are removed, so
+    # callers and tests can check ``hasattr(secp256k1, name)``.
+    _OPTIONAL_SYMBOLS = {
+        # optional modules of bitcoin-core/secp256k1, always in zkp
         "ecdh": "secp256k1_ecdh",
-        # --enable-module-extrakeys
         "xonly_pubkey_from_pubkey": "secp256k1_xonly_pubkey_from_pubkey",
         "keypair_create": "secp256k1_keypair_create",
-        # --enable-module-schnorrsig
         "schnorrsig_verify": "secp256k1_schnorrsig_verify",
         "schnorrsig_sign": "secp256k1_schnorrsig_sign32",
-        # --enable-module-recovery
         "ecdsa_sign_recoverable": "secp256k1_ecdsa_sign_recoverable",
         "ecdsa_recoverable_signature_parse_compact": (
             "secp256k1_ecdsa_recoverable_signature_parse_compact"
@@ -99,11 +72,7 @@ except ImportError:
             "secp256k1_ecdsa_recoverable_signature_convert"
         ),
         "ecdsa_recover": "secp256k1_ecdsa_recover",
-    }
-
-    # Confidential-transaction primitives that exist only in the
-    # secp256k1-zkp fork.
-    _ZKP_ONLY_SYMBOLS = {
+        # secp256k1-zkp only
         "generator_parse": "secp256k1_generator_parse",
         "generator_generate": "secp256k1_generator_generate",
         "generator_generate_blinded": "secp256k1_generator_generate_blinded",
@@ -124,13 +93,6 @@ except ImportError:
         "surjectionproof_serialize": "secp256k1_surjectionproof_serialize",
         "surjectionproof_parse": "secp256k1_surjectionproof_parse",
     }
-
-    # MicroPython 1.11 parses this file too and has no ``**`` dict unpacking.
-    _OPTIONAL_SYMBOLS = {}
-    for _symbols in (_UPSTREAM_OPTIONAL_MODULE_SYMBOLS, _ZKP_ONLY_SYMBOLS):
-        _OPTIONAL_SYMBOLS.update(_symbols)
     for _name, _symbol in _OPTIONAL_SYMBOLS.items():
-        if _has_ctypes_symbol(_symbol):
-            continue
-        if _name in globals():
+        if not hasattr(_secp, _symbol) and _name in globals():
             del globals()[_name]
