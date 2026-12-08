@@ -322,3 +322,43 @@ class PSBTVersionTest(TestCase):
 
         out = OutputScope.read_from(BytesIO(data), version=2)
         self.assertEqual(out.unknown[key], value)
+
+    def test_keys_must_start_with_a_valid_compact_size_type(self):
+        # BIP 174: compact size key type, and for proprietary keys a string
+        # identifier and a compact size subtype
+        raw = psbt_v0()
+        invalid = [
+            b"\xff",  # truncated
+            b"\xfd\x01",  # truncated
+            b"\xfd\x01\x00",  # non-canonical
+            b"\xfe\x00\x01\x00\x00",  # non-canonical
+            b"\xfe\x01\x00\x00\x02",  # above Core's MAX_SIZE
+            b"\xfc",  # proprietary without identifier
+            b"\xfc\x05ab",  # truncated identifier
+            b"\xfc\x00",  # proprietary without subtype
+            b"\xfc\x00\xfe\x01\x00\x00\x02",  # subtype above MAX_SIZE
+        ]
+        for key in invalid:
+            kv = key_value(key, b"")
+            cases = [
+                (psbt_v0_globals(kv), None),
+                (raw[:-2] + kv + raw[-2:], "input"),
+                (raw[:-1] + kv + raw[-1:], "output"),
+            ]
+            for data, scope in cases:
+                with self.assertRaises(PSBTError):
+                    PSBT.parse(data)
+                with self.assertRaises(PSBTError):
+                    view = PSBTView.view(BytesIO(data))
+                    if scope:
+                        getattr(view, scope)(0)
+
+        valid = [
+            b"\xfd\xfd\x00",
+            b"\xfe\x00\x00\x00\x02",  # MAX_SIZE
+            b"\xfc\x00\x00",
+            b"\xfc\x02ab\x01key",
+        ]
+        for key in valid:
+            data = raw[:-2] + key_value(key, b"") + raw[-2:]
+            self.assertEqual(PSBT.parse(data).serialize(), data)

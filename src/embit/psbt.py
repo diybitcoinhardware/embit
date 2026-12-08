@@ -54,7 +54,35 @@ _GLOBAL_FIXED_VALUE_LENGTHS = {
 _GLOBAL_COUNT_FIELDS = (b"\x04", b"\x05")
 
 
+# Bitcoin Core's ReadCompactSize() refuses values above MAX_SIZE
+_KEY_COMPACT_MAX = 0x02000000
+
+
+def _key_compact(key: bytes, i: int):
+    """Canonical compact size at key[i:], returns the value and the next index"""
+    size = {0xFD: 2, 0xFE: 4, 0xFF: 8}.get(key[i], 0) if i < len(key) else 0
+    raw = key[i : i + 1 + size]
+    if len(raw) != 1 + size:
+        raise PSBTError("Invalid key: truncated compact size")
+    value = int.from_bytes(raw[1:], "little") if size else raw[0]
+    if compact.to_bytes(value) != raw:
+        raise PSBTError("Invalid key: non-canonical compact size")
+    if value > _KEY_COMPACT_MAX:
+        raise PSBTError("Invalid key: compact size too large")
+    return value, i + 1 + size
+
+
+def _validate_key_type(key: bytes):
+    """BIP 174: a key starts with a compact size type, and a proprietary key
+    continues with a string identifier and a compact size subtype"""
+    key_type, i = _key_compact(key, 0)
+    if key_type == 0xFC:
+        length, i = _key_compact(key, i)
+        _key_compact(key, i + length)
+
+
 def _validate_global_key(key):
+    _validate_key_type(key)
     if len(key) != 1 and key[:1] in _GLOBAL_SINGLETON_FIELDS:
         raise PSBTError("Invalid global field key")
 
@@ -155,6 +183,7 @@ class PSBTScope(EmbitBase):
             self.read_value(s, k)
 
     def _validate_key(self, key):
+        _validate_key_type(key)
         if len(key) != 1 and key[:1] in self.V2_FIELDS:
             raise PSBTError("Invalid PSBTv2 field key")
 
