@@ -73,7 +73,7 @@ of every build.
 ## macOS and ARMv6
 
 Neither is built inside this container -- build natively on the Mac, or on
-the Raspberry Pi Zero / Pi 1 itself, with `cd secp256k1 && make`. See
+the Raspberry Pi Zero / Pi 1 itself, with `make -C secp256k1`. See
 [`../secp256k1/README.md`](../secp256k1/README.md) for the full instructions
 (including where to drop the resulting library so the loader finds it). CI
 exercises the macOS path on a `macos-latest` runner; the ARMv6 path is not
@@ -219,7 +219,7 @@ docker inspect --format='{{index .RepoDigests 0}}' debian:bookworm-slim
 - **`secp256k1-zkp submodule is not checked out`** -- run `git submodule
   update --init --recursive` in the embit repo first.
 - **`macOS targets are not built inside this container`** -- by design.
-  Build natively on the Mac with `cd secp256k1 && make`.
+  Build natively on the Mac with `make -C secp256k1`.
 - **Slow incremental builds** -- make sure `$PWD/.ccache` is mounted at
   `/ccache` and writable. The first run primes the cache; subsequent runs
   should report a high hit rate from `ccache -s`.

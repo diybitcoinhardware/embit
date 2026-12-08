@@ -49,10 +49,10 @@ submodule isn't initialized -- run the line above first.
 
 This directory (`secp256k1/` in the `embit` root) ships a fully-configured
 Makefile that handles `PLATFORM` and `ARCH` detection from `uname` for you.
+Every command in this document runs from the `embit` root:
 
 ```sh
-cd secp256k1
-make
+make -C secp256k1
 ```
 
 Output lands at `secp256k1/build/libsecp256k1_<platform>_<arch>.{so,dylib}`.
@@ -65,8 +65,8 @@ rebuild after every submodule bump.
 The Makefile enables only the modules `embit` binds (ECDH, recovery,
 extrakeys, schnorrsig, generator, rangeproof, surjectionproof) and uses the
 smallest precomputed tables libsecp256k1 offers, so that flash-limited devices
-can share the configuration. To change it, run `make clean`, then pass
-variables to `make`:
+can share the configuration. To change it, run `make -C secp256k1 clean`,
+then pass variables to `make -C secp256k1`:
 
 | Variable                    | Default  | Effect                                                                  |
 | --------------------------- | -------- | ----------------------------------------------------------------------- |
@@ -78,7 +78,7 @@ variables to `make`:
 ### Clean
 
 ```sh
-make clean
+make -C secp256k1 clean
 ```
 
 ## Make `embit` find your built library (all platforms)
