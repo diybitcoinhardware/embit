@@ -1,6 +1,12 @@
+import sys
 from . import base58
 from . import hashes
-from .misc import secp256k1
+
+if sys.implementation.name == "micropython":
+    import secp256k1
+else:
+    from .util import secp256k1
+
 from .networks import NETWORKS
 from .base import EmbitBase, EmbitError, EmbitKey
 from binascii import hexlify, unhexlify
@@ -232,7 +238,11 @@ class PrivateKey(EmbitKey):
         return sig
 
     def schnorr_sign(self, msg_hash) -> SchnorrSig:
-        return SchnorrSig(secp256k1.schnorrsig_sign(msg_hash, self._secret))
+        # Explicit zero aux: libsecp256k1 builds differ on what no aux means,
+        # and zeros give the same BIP-340 signature on all of them.
+        return SchnorrSig(
+            secp256k1.schnorrsig_sign(msg_hash, self._secret, None, bytes(32))
+        )
 
     def verify(self, sig, msg_hash) -> bool:
         return self.get_public_key().verify(sig, msg_hash)

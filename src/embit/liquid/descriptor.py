@@ -7,7 +7,8 @@ from .networks import NETWORKS
 from .addresses import address
 from . import slip77
 from ..hashes import tagged_hash, sha256
-from ..misc import secp256k1
+
+from ..ec import secp256k1
 
 
 class LDescriptor(Descriptor):
