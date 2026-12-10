@@ -106,15 +106,12 @@ class _TransactionViewStream:
         self.end = None if length is None else offset + length
         self._validated_end = offset
 
-    def tell(self):
-        return self.stream.seek(0, 1)
-
     def _check_position(self, position):
         if position < self.offset or (self.end is not None and position > self.end):
             raise PSBTError("Read exceeds declared transaction length")
 
     def read(self, size):
-        position = self.tell()
+        position = self.stream.seek(0, 1)
         self._check_position(position)
         self._check_position(position + size)
         data = self.stream.read(size)
@@ -127,7 +124,7 @@ class _TransactionViewStream:
         return data
 
     def seek(self, offset, whence=0):
-        position = offset if whence == 0 else self.tell() + offset
+        position = offset if whence == 0 else self.stream.seek(0, 1) + offset
         self._check_position(position)
         if position <= self._validated_end:
             self.stream.seek(position)
@@ -175,7 +172,7 @@ class GlobalTransactionView:
         if self._num_vin is None:
             self.stream.seek(self.offset + self.NUM_VIN_OFFSET)
             self._num_vin = read_compact(self.stream)
-            self._vin0_offset = self.stream.tell()
+            self._vin0_offset = self.stream.seek(0, 1)
         return self._num_vin
 
     @property
@@ -185,7 +182,7 @@ class GlobalTransactionView:
             # version, n_vin, n_vin * len(vin)
             self.stream.seek(self.vin0_offset + self.LEN_VIN * self.num_vin)
             self._num_vout = read_compact(self.stream)
-            self._vout0_offset = self.stream.tell()
+            self._vout0_offset = self.stream.seek(0, 1)
         return self._num_vout
 
     @property
@@ -209,7 +206,10 @@ class GlobalTransactionView:
                 self._skip_output()
                 n -= 1
             locktime = int.from_bytes(_read_exact(self.stream, 4), "little")
-            if self.stream.end is not None and self.stream.tell() != self.stream.end:
+            if (
+                self.stream.end is not None
+                and self.stream.seek(0, 1) != self.stream.end
+            ):
                 raise PSBTError("Trailing bytes in transaction value")
             self._locktime = locktime
         return self._locktime
@@ -307,7 +307,7 @@ class PSBTView:
             raise PSBTError("Global tx is not found, but PSBT version is %d" % version)
         self.version = version
         self.stream = stream
-        # by default we use provided offset, tell() or 0 as default value
+        # by default we use provided offset, seek(0, 1) or 0 as default value
         self.offset = offset or 0
         self.num_inputs = num_inputs
         self.num_outputs = num_outputs
