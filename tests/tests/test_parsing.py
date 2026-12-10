@@ -50,9 +50,6 @@ class TrackingStream(SequentialStream):
     def seek(self, offset, whence=0):
         return self.source.seek(offset, whence)
 
-    def tell(self):
-        return self.source.seek(0, 1)
-
 
 class ParsingTest(TestCase):
     def transaction(self, locktime=0):
@@ -602,4 +599,4 @@ class ParsingTest(TestCase):
             stream = TrackingStream(raw + bytes(20))
             with self.assertRaises(PSBTError):
                 access(GlobalTransactionView(stream, 0, len(raw)))
-            self.assertTrue(stream.tell() <= len(raw))
+            self.assertTrue(stream.seek(0, 1) <= len(raw))
