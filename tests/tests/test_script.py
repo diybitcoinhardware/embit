@@ -22,6 +22,9 @@ class ScriptTest(TestCase):
         for sc in [p2wpkh(pk), p2tr(pk)]:
             addr = sc.address()
             self.assertEqual(sc, Script.from_address(addr.upper()))
+
+    def test_from_mixed_case_addr_fails(self):
+        addr = p2wpkh(PrivateKey(b"\x11" * 32)).address()
         with self.assertRaises(EmbitError):
             Script.from_address(addr[:2].upper() + addr[2:])
 
