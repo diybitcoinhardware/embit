@@ -1,5 +1,6 @@
 """Published BIP143 vectors for transaction and PSBT signing hashes."""
 
+from binascii import unhexlify
 from io import BytesIO
 from unittest import TestCase
 
@@ -39,7 +40,7 @@ EXPECTED = (
 class Bip143Test(TestCase):
     def make_psbt(self, version=None):
         psbt = PSBT(Transaction.from_string(UNSIGNED_TX), version=version)
-        witness_script = script.Script(bytes.fromhex(WITNESS_SCRIPT))
+        witness_script = script.Script(unhexlify(WITNESS_SCRIPT))
         redeem_script = script.p2wsh(witness_script)
         psbt.inputs[0].witness_utxo = TransactionOutput(
             AMOUNT, script.p2sh(redeem_script)
@@ -55,7 +56,7 @@ class Bip143Test(TestCase):
             view = PSBTView.view(BytesIO(psbt.serialize()))
             # Reuse each object across hash modes to also exercise cached hashes.
             for hash_type, expected in EXPECTED:
-                expected = bytes.fromhex(expected)
+                expected = unhexlify(expected)
                 witness_script = psbt.inputs[0].witness_script
                 self.assertEqual(
                     psbt.tx.sighash_segwit(0, witness_script, AMOUNT, hash_type),
