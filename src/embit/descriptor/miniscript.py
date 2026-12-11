@@ -68,7 +68,9 @@ class Miniscript(DescriptorBase):
         op = op.decode()
         wrappers = ""
         if ":" in op:
-            wrappers, op = op.split(":")
+            wrappers, op = op.split(":", 1)
+            if not wrappers:
+                raise MiniscriptError("Missing wrapper before ':'")
         # handle boolean literals: 0 or 1
         if op in ("0", "1"):
             miniscript = JustOne() if op == "1" else JustZero()
