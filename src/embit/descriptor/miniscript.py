@@ -15,6 +15,8 @@ class Miniscript(DescriptorBase):
     def verify(self):
         for arg in self.args:
             if isinstance(arg, Miniscript):
+                if arg.taproot != self.taproot:
+                    raise MiniscriptError("Can't mix tapscript and P2WSH miniscript")
                 arg.verify()
 
     @property
@@ -924,7 +926,7 @@ class T(Wrapper):
 
     def __len__(self):
         return len(self.arg) + 1
-    
+
     def verify(self):
         super().verify()
         if self.arg.type != "V":

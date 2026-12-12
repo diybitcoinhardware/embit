@@ -141,6 +141,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repeats a key. These, and leaves that are not valid miniscript, used to load
   and now raise `DescriptorError`. `TapLeaf` also refuses a miniscript parsed
   without `taproot=True`.
+- `Descriptor` refuses a miniscript parsed with `taproot=True`, and a tree
+  that mixes tapscript and P2WSH nodes is rejected. Built in code, these gave
+  `wsh()` and `sh()` addresses that can't be spent.
 
 ## [0.8.2] - 2026-08-08
 

@@ -29,6 +29,8 @@ class Descriptor(DescriptorBase):
         if key is None and miniscript is None and taptree is None:
             raise DescriptorError("Provide a key, miniscript or taptree")
         if miniscript is not None:
+            if miniscript.taproot:
+                raise DescriptorError("Taproot miniscript should be in a taptree")
             # will raise if can't verify
             miniscript.verify()
             if miniscript.type != "B":
