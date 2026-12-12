@@ -89,6 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both store `PSBT_IN_TAP_KEY_SIG` for taproot key-path signatures.
 - `InputScope`/`OutputScope` accept PSBTv2 fields through the `unknown`
   constructor argument with `version=2`.
+- `PSBT`, `InputScope` and `OutputScope` copy the dict passed as `unknown`.
+  They used to take the known keys out of it, so a second object made from the
+  same dict lost those fields.
 - Signing an input without a utxo raises `PSBTError` instead of
   `AttributeError`.
 - Taproot sighashes with `ANYONECANPAY` hashed the whole serialized input
