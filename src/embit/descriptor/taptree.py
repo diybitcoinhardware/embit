@@ -8,10 +8,10 @@ from ..script import Script
 class TapLeaf(DescriptorBase):
     def __init__(self, miniscript=None, version=0xC0):
         if miniscript is not None:
-            # will raise if can't verify
-            miniscript.verify()
-            if miniscript.type != "B":
-                raise DescriptorError("Top level miniscript should be 'B'")
+            if not miniscript.taproot:
+                raise DescriptorError("Tapscript leaf should use taproot miniscript")
+            # will raise if not sane
+            miniscript.verify_sane()
         self.miniscript = miniscript
         self.version = version
 
@@ -21,7 +21,9 @@ class TapLeaf(DescriptorBase):
     @classmethod
     def read_from(cls, s):
         ms = Miniscript.read_from(s, taproot=True)
-        return cls(ms)
+        leaf = cls(ms)
+        ms.verify_distinct_keys()
+        return leaf
 
     def serialize(self):
         if self.miniscript is None:
@@ -157,5 +159,5 @@ class TapTree(DescriptorBase):
             return ""
         if isinstance(self.tree, TapLeaf):
             return str(self.tree)
-        (left, right) = self.tree
+        left, right = self.tree
         return "{%s,%s}" % (left, right)

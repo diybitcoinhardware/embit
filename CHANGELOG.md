@@ -89,6 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both store `PSBT_IN_TAP_KEY_SIG` for taproot key-path signatures.
 - `InputScope`/`OutputScope` accept PSBTv2 fields through the `unknown`
   constructor argument with `version=2`.
+- `PSBT`, `InputScope` and `OutputScope` copy the dict passed as `unknown`.
+  They used to take the known keys out of it, so a second object made from the
+  same dict lost those fields.
 - Signing an input without a utxo raises `PSBTError` instead of
   `AttributeError`.
 - Taproot sighashes with `ANYONECANPAY` hashed the whole serialized input
@@ -136,6 +139,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The ctypes `rangeproof_rewind` returned the same buffer for the value
   blinding factor on every call, so each call overwrote the result of the
   previous one.
+- `tr()` accepted leaves that Bitcoin Core rejects as not sane: a leaf that a
+  witness without a signature satisfies, such as `older(10)`, and a leaf that
+  repeats a key. These, and leaves that are not valid miniscript, used to load
+  and now raise `DescriptorError`. `TapLeaf` also refuses a miniscript parsed
+  without `taproot=True`.
+- `Descriptor` refuses a miniscript parsed with `taproot=True`, and a tree
+  that mixes tapscript and P2WSH nodes is rejected. Built in code, these gave
+  `wsh()` and `sh()` addresses that can't be spent.
+- `wsh()`, `sh(wsh())` and `tr()` accepted miniscript that Bitcoin Core
+  rejects as not sane or not satisfiable (BIP 379, #144). These used to load
+  and now raise `DescriptorError`:
+  - malleable scripts, such as `and_b(pk(A),s:or_d(ndv:older(1),1))`
+  - scripts a witness without a signature satisfies, such as `u:1`,
+    `older(10)` or `ripemd160(H)`
+  - scripts that mix height and time locks of the same kind under an "and",
+    such as `and_v(v:after(1),and_v(v:after(500000000),pk(A)))`
+  - scripts nothing satisfies, such as `jjdv:0`, `u:0` or `and_v(v:0,...)`
+  - in `wsh()`, scripts over 3600 bytes, or with a satisfaction over 201 ops
+    or 100 witness items
+  - in `tr()`, leaves over 329482 bytes, or with a satisfaction that goes
+    over 1000 stack items
+  - in `wsh()`, scripts that repeat a key, such as `and_v(v:pk(A),pk(A))`.
+    As in Core, a whole-script `multi(1,A,A)` is still accepted.
+  The checks are `Miniscript.verify_sane()` and, only when parsing,
+  `Miniscript.verify_distinct_keys()`. Bare `sh()` miniscript is not
+  checked. Miniscript now computes all of Core's type properties (`e`, `f`,
+  `m`, `x` and the `g`, `h`, `i`, `j`, `k` timelock ones), and `multi_a` is
+  no longer `n`, so `j:multi_a(...)` is rejected.
 
 ## [0.8.2] - 2026-08-08
 

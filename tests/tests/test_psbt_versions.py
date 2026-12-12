@@ -1,4 +1,5 @@
 from binascii import unhexlify
+from collections import OrderedDict
 from io import BytesIO
 from unittest import TestCase
 
@@ -364,3 +365,23 @@ class PSBTVersionTest(TestCase):
 
         out = OutputScope.read_from(BytesIO(data), version=2)
         self.assertEqual(out.unknown[key], value)
+
+    def test_constructors_copy_the_unknown_dict(self):
+        script = b"\x51"
+        # enough keys for MicroPython to reorder a plain dict
+        keys = [bytes([i]) for i in range(0xEF, 0xE0, -1)]
+        for cls, known, attr, kwargs in [
+            (InputScope, b"\x04", "redeem_script", {}),
+            (OutputScope, b"\x00", "redeem_script", {}),
+            (PSBT, b"\x03", "locktime", {"version": 2}),
+        ]:
+            value = script if attr == "redeem_script" else bytes(4)
+            fields = OrderedDict([(known, value)] + [(k, b"x") for k in keys])
+            first = cls(unknown=fields, **kwargs)
+            second = cls(unknown=fields, **kwargs)
+            self.assertEqual(list(fields), [known] + keys)
+            self.assertTrue(getattr(first, attr) is not None)
+            self.assertEqual(getattr(second, attr), getattr(first, attr))
+            self.assertEqual(list(second.unknown), keys)
+            first.unknown[b"\xf0"] = b"y"
+            self.assertFalse(b"\xf0" in second.unknown)

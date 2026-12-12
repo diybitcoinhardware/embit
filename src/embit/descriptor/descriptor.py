@@ -29,10 +29,16 @@ class Descriptor(DescriptorBase):
         if key is None and miniscript is None and taptree is None:
             raise DescriptorError("Provide a key, miniscript or taptree")
         if miniscript is not None:
+            if miniscript.taproot:
+                raise DescriptorError("Taproot miniscript should be in a taptree")
             # will raise if can't verify
-            miniscript.verify()
-            if miniscript.type != "B":
-                raise DescriptorError("Top level miniscript should be 'B'")
+            if wsh:
+                miniscript.verify_sane()
+            else:
+                # bare sh() is not miniscript in BIP 379, so no sanity rules
+                miniscript.verify()
+                if miniscript.type != "B":
+                    raise DescriptorError("Top level miniscript should be 'B'")
             # check all branches have the same length
             branches = {k.num_branches for k in miniscript.keys}
             if len(branches) > 1:
@@ -358,6 +364,8 @@ class Descriptor(DescriptorBase):
                 taptree = TapTree.read_from(s)
         elif is_miniscript:
             miniscript = Miniscript.read_from(s)
+            if wsh:
+                miniscript.verify_distinct_keys()
             key = None
             nbrackets = int(sh) + int(wsh)
         # single key for sure
