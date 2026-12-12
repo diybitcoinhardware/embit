@@ -17,6 +17,8 @@ from embit.descriptor.miniscript import (
     OrD,
     OrI,
     Pk,
+    S,
+    Thresh,
     V,
 )
 from embit.descriptor.taptree import TapLeaf
@@ -238,6 +240,23 @@ class MiniscriptSanityTest(TestCase):
         t = time.time()
         ms.verify_sane()
         self.assertTrue(time.time() - t < 1)
+
+    def test_derived_trees_are_not_recomputed(self):
+
+        class CountedThresh(Thresh):
+            calls = 0
+
+            def calc_stack(self):
+                CountedThresh.calls += 1
+                return Thresh.calc_stack(self)
+
+        a, b = [Key.from_string(k) for k in KEYS[:2]]
+        desc = Descriptor(CountedThresh(Number(2), Pk(a), S(Pk(b))))
+        self.assertEqual(CountedThresh.calls, 1)
+        for derived in (desc.derive(0), desc.branch(0), desc.to_public()):
+            self.assertEqual(str(derived), str(desc))
+            derived.derive(1)
+        self.assertEqual(CountedThresh.calls, 1)
 
     def test_context_mismatch(self):
         a, b, c = KEYS[:3]

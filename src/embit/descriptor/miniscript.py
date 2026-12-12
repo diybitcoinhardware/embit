@@ -159,25 +159,24 @@ class Miniscript(DescriptorBase):
             [k for k in self.args if isinstance(k, Key) or isinstance(k, KeyHash)],
         )
 
-    def derive(self, idx, branch_index=None):
+    def _map_args(self, method, *params):
         args = [
-            arg.derive(idx, branch_index) if hasattr(arg, "derive") else arg
+            getattr(arg, method)(*params) if hasattr(arg, method) else arg
             for arg in self.args
         ]
-        return type(self)(*args, taproot=self.taproot)
+        res = type(self)(*args, taproot=self.taproot)
+        # cached values don't depend on keys
+        res._cache = self._cache
+        return res
+
+    def derive(self, idx, branch_index=None):
+        return self._map_args("derive", idx, branch_index)
 
     def to_public(self):
-        args = [
-            arg.to_public() if hasattr(arg, "to_public") else arg for arg in self.args
-        ]
-        return type(self)(*args, taproot=self.taproot)
+        return self._map_args("to_public")
 
     def branch(self, branch_index):
-        args = [
-            arg.branch(branch_index) if hasattr(arg, "branch") else arg
-            for arg in self.args
-        ]
-        return type(self)(*args, taproot=self.taproot)
+        return self._map_args("branch", branch_index)
 
     def _cached(self, name):
         # once per node, so checks stay linear
