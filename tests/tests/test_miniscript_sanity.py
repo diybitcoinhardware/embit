@@ -4,6 +4,7 @@ import sys
 import time
 from binascii import hexlify
 from unittest import TestCase, skipIf
+from embit.bip32 import HDKey
 from embit.ec import PrivateKey
 from embit.descriptor import Descriptor
 from embit.descriptor.arguments import Key, Number
@@ -120,6 +121,23 @@ class MiniscriptSanityTest(TestCase):
             "and_v(v:older(4194303),pk(%s))" % a,
         ]:
             self.assert_accepted(ms)
+
+    def test_distinct_keys(self):
+        a, b = KEYS[:2]
+        xpub = HDKey.from_seed(bytes(32)).to_public().to_base58()
+        for ms in [
+            "and_v(v:pk(%s),pk(%s))" % (a, a),
+            "or_d(pk(%s),and_v(v:pkh(%s),older(10)))" % (a, a),
+            "and_v(v:pk(%s/<0;1>/*),pk(%s/<0;1>/*))" % (xpub, xpub),
+            "and_v(v:pk(%s/<0;1>/*),pk(%s/<0;2>/*))" % (xpub, xpub),
+        ]:
+            self.assert_rejected(ms)
+            with self.assertRaises(DescriptorError):
+                Descriptor.from_string("sh(wsh(%s))" % ms)
+        self.assert_rejected("and_v(v:pk(%s),multi(1,%s,%s))" % (a, b, a), [wsh])
+        self.assert_accepted("and_v(v:pk(%s/<0;1>/*),pk(%s/<2;3>/*))" % (xpub, xpub))
+        self.assert_accepted("multi(1,%s,%s)" % (a, a), [wsh])
+        self.assert_accepted("sortedmulti(1,%s,%s)" % (a, a), [wsh])
 
     def test_ops_limit(self):
         """201 ops in P2WSH, no limit in tapscript"""

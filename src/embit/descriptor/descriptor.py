@@ -364,6 +364,8 @@ class Descriptor(DescriptorBase):
                 taptree = TapTree.read_from(s)
         elif is_miniscript:
             miniscript = Miniscript.read_from(s)
+            if wsh:
+                miniscript.verify_distinct_keys()
             key = None
             nbrackets = int(sh) + int(wsh)
         # single key for sure

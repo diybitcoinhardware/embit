@@ -1,17 +1,8 @@
 from .errors import DescriptorError, MiniscriptError
 from .base import DescriptorBase
-from .miniscript import Miniscript, Multi
+from .miniscript import Miniscript
 from ..hashes import tagged_hash
 from ..script import Script
-
-
-def _key_id(key):
-    # as Core: compare at index 0 of the first branch
-    if key.can_derive:
-        key = key.derive(0)
-    pub = key.get_public_key()
-    # pkh() also takes a bare hash
-    return pub if isinstance(pub, str) else pub.sec()
 
 
 class TapLeaf(DescriptorBase):
@@ -31,11 +22,7 @@ class TapLeaf(DescriptorBase):
     def read_from(cls, s):
         ms = Miniscript.read_from(s, taproot=True)
         leaf = cls(ms)
-        # parse time only, Core skips a whole-leaf multi_a()
-        if not isinstance(ms, Multi):
-            ids = [_key_id(k) for k in ms.keys]
-            if len(set(ids)) != len(ids):
-                raise DescriptorError("Tapscript leaf has duplicate keys")
+        ms.verify_distinct_keys()
         return leaf
 
     def serialize(self):

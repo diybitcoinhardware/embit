@@ -85,6 +85,15 @@ def _locks_and(px, py):
     return _locks(px, py)
 
 
+def _key_id(key):
+    # as Core: compare at index 0 of the first branch
+    if key.can_derive:
+        key = key.derive(0)
+    pub = key.get_public_key()
+    # pkh() also takes a bare hash
+    return pub if isinstance(pub, str) else pub.sec()
+
+
 class Miniscript(DescriptorBase):
     def __init__(self, *args, **kwargs):
         self.args = args
@@ -151,6 +160,14 @@ class Miniscript(DescriptorBase):
                     "Satisfaction exceeds %d witness items"
                     % MAX_STANDARD_P2WSH_STACK_ITEMS
                 )
+
+    def verify_distinct_keys(self):
+        """Parse time only, as in Core"""
+        # Core skips a whole-script multi()
+        if not isinstance(self, Multi):
+            ids = [_key_id(k) for k in self.keys]
+            if len(set(ids)) != len(ids):
+                raise MiniscriptError("Miniscript has duplicate keys")
 
     @property
     def keys(self):
