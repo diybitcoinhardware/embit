@@ -40,6 +40,10 @@ def wsh(ms):
     return Descriptor.from_string("wsh(%s)" % ms)
 
 
+def sh(ms):
+    return Descriptor.from_string("sh(%s)" % ms)
+
+
 def tr(ms):
     return Descriptor.from_string("tr(%s,%s)" % (INTERNAL, ms))
 
@@ -138,6 +142,26 @@ class MiniscriptSanityTest(TestCase):
         self.assert_accepted("and_v(v:pk(%s/<0;1>/*),pk(%s/<2;3>/*))" % (xpub, xpub))
         self.assert_accepted("multi(1,%s,%s)" % (a, a), [wsh])
         self.assert_accepted("sortedmulti(1,%s,%s)" % (a, a), [wsh])
+
+    def test_sh(self):
+        """Core refuses miniscript in sh(), embit keeps it but checks it"""
+        a, b = KEYS[:2]
+        for ms in [
+            "older(10)",
+            "sha256(%s)" % H32,
+            "or_d(pk(%s),older(10))" % a,
+            "and_v(v:pk(%s),pk(%s))" % (a, a),
+            "and_v(v:pk(%s),or_d(sha256(%s),pk(%s)))" % (a, H32, b),
+            "multi(1,%s)" % ",".join(KEYS[:16]),
+        ]:
+            self.assert_rejected(ms, [sh])
+        for ms in [
+            "pk(%s)" % a,
+            "or_b(pk(%s),s:pk(%s))" % (a, b),
+            "multi(1,%s,%s)" % (a, a),
+            "multi(1,%s)" % ",".join(KEYS[:15]),
+        ]:
+            self.assert_accepted(ms, [sh])
 
     def test_ops_limit(self):
         """201 ops in P2WSH, no limit in tapscript"""

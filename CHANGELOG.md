@@ -163,8 +163,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - in `wsh()`, scripts that repeat a key, such as `and_v(v:pk(A),pk(A))`.
     As in Core, a whole-script `multi(1,A,A)` is still accepted.
   The checks are `Miniscript.verify_sane()` and, only when parsing,
-  `Miniscript.verify_distinct_keys()`. Bare `sh()` miniscript is not
-  checked. Miniscript now computes all of Core's type properties (`e`, `f`,
+  `Miniscript.verify_distinct_keys()`. Bitcoin Core refuses miniscript in
+  bare `sh()`; embit still accepts it but now runs the same checks, with
+  the 520 byte P2SH script limit in place of the 3600 byte one, so
+  `sh(older(10))` or a `sh(multi())` over 15 keys raise `DescriptorError`.
+  Miniscript now computes all of Core's type properties (`e`, `f`,
   `m`, `x` and the `g`, `h`, `i`, `j`, `k` timelock ones), and `multi_a` is
   no longer `n`, so `j:multi_a(...)` is rejected.
 

@@ -7,6 +7,7 @@ from .arguments import Key, KeyHash, Number, Raw32, Raw20
 MAX_OPS_PER_SCRIPT = 201
 MAX_STANDARD_P2WSH_STACK_ITEMS = 100
 MAX_STANDARD_P2WSH_SCRIPT_SIZE = 3600
+MAX_SCRIPT_ELEMENT_SIZE = 520
 MAX_STACK_SIZE = 1000
 # Core's MaxScriptSize() for tapscript
 MAX_TAPSCRIPT_SIZE = 329482
@@ -110,7 +111,7 @@ class Miniscript(DescriptorBase):
                     raise MiniscriptError("Can't mix tapscript and P2WSH miniscript")
                 arg.verify()
 
-    def verify_sane(self):
+    def verify_sane(self, p2sh=False):
         """Core's IsSane() checks (BIP 379), except duplicate keys"""
         # children first, MicroPython has a small stack
         nodes = [self]
@@ -129,6 +130,9 @@ class Miniscript(DescriptorBase):
             raise DescriptorError("Top level miniscript should be 'B'")
         if self.taproot:
             max_size = MAX_TAPSCRIPT_SIZE
+        elif p2sh:
+            # redeem script is pushed as one element
+            max_size = MAX_SCRIPT_ELEMENT_SIZE
         else:
             max_size = MAX_STANDARD_P2WSH_SCRIPT_SIZE
         if len(self.compile()) > max_size:
