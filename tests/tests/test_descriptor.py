@@ -59,6 +59,39 @@ class DescriptorTest(TestCase):
         )
         self.assertRaises(DescriptorError, Descriptor.from_string, body + "garbage")
 
+    def test_legacy_multisig_key_limit(self):
+        keys = [
+            hexlify(
+                ec.PrivateKey(i.to_bytes(32, "big")).get_public_key().sec()
+            ).decode()
+            for i in range(1, 22)
+        ]
+        for operator in ("multi", "sortedmulti"):
+            valid = "%s(2,%s)" % (operator, ",".join(keys[:20]))
+            miniscript = Miniscript.from_string(valid)
+            miniscript.verify()
+            self.assertEqual(miniscript.compile()[-1:], b"\xae")
+
+            invalid = "%s(2,%s)" % (operator, ",".join(keys))
+            with self.assertRaises(MiniscriptError):
+                Miniscript.from_string(invalid).verify()
+            with self.assertRaises(MiniscriptError):
+                Descriptor.from_string("wsh(%s)" % invalid)
+
+    def test_taproot_multisig_can_exceed_twenty_keys(self):
+        keys = [
+            hexlify(
+                ec.PrivateKey(i.to_bytes(32, "big")).get_public_key().xonly()
+            ).decode()
+            for i in range(1, 22)
+        ]
+        for operator in ("multi_a", "sortedmulti_a"):
+            miniscript = Miniscript.from_string(
+                "%s(2,%s)" % (operator, ",".join(keys)), taproot=True
+            )
+            miniscript.verify()
+            self.assertEqual(miniscript.compile()[-1:], b"\x9c")
+
     def test_desc_checksum(self):
         """Tests descriptor checksums"""
         desc = (
