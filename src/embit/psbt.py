@@ -253,7 +253,8 @@ class PSBTScope(EmbitBase):
     V2_FIELDS = ()
 
     def __init__(self, unknown: dict = None, version=None):
-        self.unknown = {} if unknown is None else unknown
+        # parsing pops the known keys
+        self.unknown = {} if unknown is None else unknown.copy()
         self.parse_unknowns(version)
 
     def write_to(self, stream, skip_separator=False, **kwargs) -> int:
@@ -385,9 +386,9 @@ class InputScope(PSBTScope):
         self.taproot_scripts = OrderedDict()
 
     def update(self, other):
-        prevout_changed = (
-            other.txid is not None and other.txid != self.txid
-        ) or (other.vout is not None and other.vout != self.vout)
+        prevout_changed = (other.txid is not None and other.txid != self.txid) or (
+            other.vout is not None and other.vout != self.vout
+        )
         self.txid = other.txid or self.txid
         self.vout = other.vout if other.vout is not None else self.vout
         self.sequence = other.sequence if other.sequence is not None else self.sequence
@@ -1216,7 +1217,8 @@ class PSBT(EmbitBase):
         if tx is not None:
             self.parse_tx(tx)
 
-        self.unknown = {} if unknown is None else unknown
+        # not dict(), which loses order on MicroPython
+        self.unknown = {} if unknown is None else unknown.copy()
         self.xpubs = OrderedDict()
         self.parse_unknowns()
 
