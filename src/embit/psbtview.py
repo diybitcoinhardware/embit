@@ -106,15 +106,12 @@ class _TransactionViewStream:
         self.end = None if length is None else offset + length
         self._validated_end = offset
 
-    def tell(self):
-        return self.stream.seek(0, 1)
-
     def _check_position(self, position):
         if position < self.offset or (self.end is not None and position > self.end):
             raise PSBTError("Read exceeds declared transaction length")
 
     def read(self, size):
-        position = self.tell()
+        position = self.stream.seek(0, 1)
         self._check_position(position)
         self._check_position(position + size)
         data = self.stream.read(size)
@@ -127,7 +124,7 @@ class _TransactionViewStream:
         return data
 
     def seek(self, offset, whence=0):
-        position = offset if whence == 0 else self.tell() + offset
+        position = offset if whence == 0 else self.stream.seek(0, 1) + offset
         self._check_position(position)
         if position <= self._validated_end:
             self.stream.seek(position)
@@ -175,7 +172,7 @@ class GlobalTransactionView:
         if self._num_vin is None:
             self.stream.seek(self.offset + self.NUM_VIN_OFFSET)
             self._num_vin = read_compact(self.stream)
-            self._vin0_offset = self.stream.tell()
+            self._vin0_offset = self.stream.seek(0, 1)
         return self._num_vin
 
     @property
@@ -185,7 +182,7 @@ class GlobalTransactionView:
             # version, n_vin, n_vin * len(vin)
             self.stream.seek(self.vin0_offset + self.LEN_VIN * self.num_vin)
             self._num_vout = read_compact(self.stream)
-            self._vout0_offset = self.stream.tell()
+            self._vout0_offset = self.stream.seek(0, 1)
         return self._num_vout
 
     @property
@@ -209,7 +206,10 @@ class GlobalTransactionView:
                 self._skip_output()
                 n -= 1
             locktime = int.from_bytes(_read_exact(self.stream, 4), "little")
-            if self.stream.end is not None and self.stream.tell() != self.stream.end:
+            if (
+                self.stream.end is not None
+                and self.stream.seek(0, 1) != self.stream.end
+            ):
                 raise PSBTError("Trailing bytes in transaction value")
             self._locktime = locktime
         return self._locktime
@@ -307,7 +307,7 @@ class PSBTView:
             raise PSBTError("Global tx is not found, but PSBT version is %d" % version)
         self.version = version
         self.stream = stream
-        # by default we use provided offset, tell() or 0 as default value
+        # by default we use provided offset, seek(0, 1) or 0 as default value
         self.offset = offset or 0
         self.num_inputs = num_inputs
         self.num_outputs = num_outputs
@@ -361,8 +361,8 @@ class PSBTView:
 
     @classmethod
     def view(cls, stream, offset=None, compress=CompressMode.KEEP_ALL):
-        if offset is None and hasattr(stream, "tell"):
-            offset = stream.tell()
+        if offset is None:
+            offset = stream.seek(0, 1)
         offset = offset or 0
         # current offset
         cur = offset
@@ -663,27 +663,25 @@ class PSBTView:
         if self._utxo_cache is None:
             values = []
             scripts = []
-            # walk the input scopes sequentially when the stream can tell()
-            # where a parsed scope ended; otherwise seek to each one
-            sequential = hasattr(self.stream, "tell")
-            off = self.seek_to_scope(0) if sequential else None
+            # walk the input scopes in one pass, seek(0, 1) gives the
+            # position where a parsed scope ended
+            off = self.seek_to_scope(0)
             for i in range(self.num_inputs):
-                if sequential:
-                    # tx.vin(i) moves the cursor, so restore it before parsing
-                    vin = self.tx.vin(i) if self.tx else None
-                    self.stream.seek(off)
-                    # parse with the view's mode: it decides whether utxo is
-                    # the witness utxo or the non-witness output, and the
-                    # amounts signed must be the ones input(i) shows
-                    inp = self.PSBTIN_CLS.read_from(
-                        self.stream,
-                        vin=vin,
-                        compress=self.compress,
-                        version=self.version,
-                    )
-                    off = self.stream.seek(0, 1)
-                else:
-                    inp = self.input(i)
+                # tx.vin(i) moves the cursor, so restore it before parsing
+                vin = self.tx.vin(i) if self.tx else None
+                self.stream.seek(off)
+                # parse with the view's mode: it decides whether utxo is
+                # the witness utxo or the non-witness output, and the
+                # amounts signed must be the ones input(i) shows
+                inp = self.PSBTIN_CLS.read_from(
+                    self.stream,
+                    vin=vin,
+                    compress=self.compress,
+                    version=self.version,
+                )
+                if self.version == 2:
+                    self.PSBT_CLS._validate_v2_input(inp, i)
+                off = self.stream.seek(0, 1)
                 if inp.utxo is None:
                     raise PSBTError("Missing previous utxo on input %d" % i)
                 values.append(inp.utxo.value)
