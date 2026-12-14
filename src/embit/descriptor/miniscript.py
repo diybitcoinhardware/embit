@@ -71,6 +71,8 @@ class Miniscript(DescriptorBase):
             wrappers, op = op.split(":")
         # handle boolean literals: 0 or 1
         if op in ("0", "1"):
+            if char == b"(":
+                raise MiniscriptError("'%s' takes no arguments" % op)
             miniscript = JustOne() if op == "1" else JustZero()
             return wrapped(miniscript)
         if char != b"(":
