@@ -876,6 +876,8 @@ class PSBT(EmbitBase):
                             raise PSBTError(
                                 "Global transaction input has a non-empty scriptSig"
                             )
+                    if cls.TX_CLS is Transaction and value[4:6] == b"\x00\x01":
+                        raise PSBTError("Global transaction uses witness serialization")
                 else:
                     raise PSBTError(
                         "Failed to parse PSBT - duplicated transaction field"
