@@ -312,6 +312,12 @@ class ParsingTest(TestCase):
         self.assertEqual(scope._txhash, tx.hash())
         self.assertTrue(stream.max_read <= 32)
 
+    def test_global_tx_witness_serialization(self):
+        raw = self.transaction().serialize()
+        witness_tx = raw[:4] + b"\x00\x01" + raw[4:-4] + b"\x00" + raw[-4:]
+        with self.assertRaises(PSBTError):
+            PSBT.parse(self.global_psbt(witness_tx))
+
     def test_global_tx_scriptsig_must_be_empty(self):
         for signed in ([0], [1], [0, 1, 2]):
             tx = self.transaction(locktime=7)
