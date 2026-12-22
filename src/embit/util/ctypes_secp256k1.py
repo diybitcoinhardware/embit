@@ -3,6 +3,7 @@ import os
 import ctypes.util
 import platform
 import threading
+from functools import wraps as _wraps
 
 cast = ctypes.cast
 byref = ctypes.byref
@@ -21,6 +22,7 @@ _lock = threading.Lock()
 
 # @locked decorator
 def locked(func):
+    @_wraps(func)
     def wrapper(*args, **kwargs):
         with _lock:
             return func(*args, **kwargs)
@@ -579,6 +581,10 @@ def ec_pubkey_create(secret, context=_secp.ctx):
 
 @locked
 def ec_pubkey_parse(sec, context=_secp.ctx):
+    """Parse a 33- or 65-byte SEC public key into an opaque 64-byte public key.
+
+    Use ec_pubkey_serialize() to convert the parsed value back to SEC bytes.
+    """
     if len(sec) != 33 and len(sec) != 65:
         raise ValueError("Serialized pubkey should be 33 or 65 bytes long")
     if len(sec) == 33:
@@ -596,6 +602,7 @@ def ec_pubkey_parse(sec, context=_secp.ctx):
 
 @locked
 def ec_pubkey_serialize(pubkey, flag=EC_COMPRESSED, context=_secp.ctx):
+    """Serialize a parsed public key to compressed or uncompressed SEC bytes."""
     if len(pubkey) != 64:
         raise ValueError("Pubkey should be 64 bytes long")
     if flag not in [EC_COMPRESSED, EC_UNCOMPRESSED]:
@@ -707,6 +714,11 @@ def ec_privkey_negate(secret, context=_secp.ctx):
 
 @locked
 def ec_pubkey_negate(pubkey, context=_secp.ctx):
+    """Return a new parsed public key with the point negated.
+
+    Pass a parsed public key, such as the result of ec_pubkey_parse().
+    The input is left unchanged. Call ec_pubkey_serialize() for SEC bytes.
+    """
     if len(pubkey) != 64:
         raise ValueError("Pubkey should be a 64-byte structure")
     pub = _copy(pubkey)
@@ -727,6 +739,10 @@ def ec_privkey_tweak_add(secret, tweak, context=_secp.ctx):
 
 @locked
 def ec_pubkey_tweak_add(pub, tweak, context=_secp.ctx):
+    """Add a 32-byte scalar tweak to a parsed public key in place.
+
+    Returns None on success. Use ec_pubkey_add() to preserve the input.
+    """
     if len(pub) != 64:
         raise ValueError("Public key should be 64 bytes long")
     if len(tweak) != 32:
@@ -750,6 +766,7 @@ def ec_privkey_add(secret, tweak, context=_secp.ctx):
 
 @locked
 def ec_pubkey_add(pub, tweak, context=_secp.ctx):
+    """Return a new parsed public key with a 32-byte scalar tweak added."""
     if len(pub) != 64:
         raise ValueError("Public key should be 64 bytes long")
     if len(tweak) != 32:
@@ -780,6 +797,7 @@ def ec_pubkey_tweak_mul(pub, tweak, context=_secp.ctx):
 
 @locked
 def ec_pubkey_combine(*args, context=_secp.ctx):
+    """Return the sum of one or more parsed public keys as a new parsed key."""
     pub = bytes(64)
     pubkeys = (c_char_p * len(args))(*args)
     r = _secp.secp256k1_ec_pubkey_combine(context, pub, pubkeys, len(args))

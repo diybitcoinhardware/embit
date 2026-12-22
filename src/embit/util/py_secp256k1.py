@@ -199,6 +199,11 @@ def ec_privkey_negate(secret, context=None):
 
 
 def ec_pubkey_negate(pubkey, context=None):
+    """Return a new parsed public key with the point negated.
+
+    Pass a parsed public key, such as the result of ec_pubkey_parse().
+    The input is left unchanged. Call ec_pubkey_serialize() for SEC bytes.
+    """
     if len(pubkey) != 64:
         raise ValueError("Pubkey should be a 64-byte structure")
     sec = ec_pubkey_serialize(pubkey)

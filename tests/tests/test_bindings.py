@@ -1,4 +1,5 @@
 from binascii import hexlify
+from inspect import signature
 from unittest import TestCase, skipUnless
 from embit.util import py_secp256k1
 
@@ -52,6 +53,25 @@ _SCHNORR_AVAILABLE = all(
     "libsecp256k1 ctypes backend unavailable; pure-Python fallback in use",
 )
 class BindingsTest(TestCase):
+    def test_ctypes_public_key_wrapper_metadata(self):
+        negate = ctypes_secp256k1.ec_pubkey_negate
+        self.assertEqual(negate.__name__, "ec_pubkey_negate")
+        self.assertIn("parsed public key", negate.__doc__ or "")
+        self.assertEqual(list(signature(negate).parameters), ["pubkey", "context"])
+
+    def test_public_key_negation_preserves_input(self):
+        for backend in [py_secp256k1, ctypes_secp256k1]:
+            pubkey = backend.ec_pubkey_create((1).to_bytes(32, "big"))
+            serialized = backend.ec_pubkey_serialize(pubkey)
+            parsed = backend.ec_pubkey_parse(serialized)
+            negated = backend.ec_pubkey_negate(parsed)
+
+            self.assertEqual(backend.ec_pubkey_serialize(parsed), serialized)
+            negated_serialized = backend.ec_pubkey_serialize(negated)
+            self.assertEqual(negated_serialized[0], 0x03)
+            self.assertEqual(negated_serialized[1:], serialized[1:])
+            self.assertEqual(backend.ec_pubkey_negate(negated), parsed)
+
     def test_identity(self):
         """1 * G"""
         for secp256k1 in [py_secp256k1, ctypes_secp256k1]:
